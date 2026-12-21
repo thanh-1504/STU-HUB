@@ -15,3 +15,19 @@ export function toFacultyResponse(row: FacultyResponse): FacultyResponse {
     isGeneral: row.isGeneral,
   };
 }
+
+export interface FacultyListItemResponse extends FacultyResponse {
+  examCount: number;
+}
+
+export function toFacultyListItemResponse(
+  row: FacultyResponse & { subjects: { _count: { resources: number } }[] },
+): FacultyListItemResponse {
+  return {
+    ...toFacultyResponse(row),
+    examCount: row.subjects.reduce(
+      (sum, subject) => sum + subject._count.resources,
+      0,
+    ),
+  };
+}
