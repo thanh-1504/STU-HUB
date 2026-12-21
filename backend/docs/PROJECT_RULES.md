@@ -4,7 +4,7 @@
 
 ## 1. Tech stack
 
-NestJS 11 · TypeScript 5 strict · Prisma 7 · PostgreSQL 17 · Zod (`nestjs-zod`) · pg-boss · Resend · Jest
+NestJS 11 · TypeScript 5 strict · Prisma 7 · PostgreSQL 17 · Zod (`nestjs-zod`) · passport-jwt · bcryptjs · `@nestjs/throttler` · pg-boss · Resend · Jest
 
 ## 2. Naming
 
@@ -27,7 +27,7 @@ Database naming is in `DATABASE.md` §2.
 
 | Feature | Owns |
 |---|---|
-| `auth` | `OtpCode`, `RefreshToken`; the global guard |
+| `auth` | `OtpCode`, `RefreshToken`; the global guard. Changes users only through `UsersService` |
 | `users` | `User`; account deletion and bans (`AccountModule`) |
 | `catalog` | `Faculty`, `Subject`, `Lecturer` |
 | `upload` | no table: presigned URLs, file checks, virus scan |
@@ -114,6 +114,22 @@ export class QuizzesRepository {
   }
 }
 ```
+
+### Routes and the caller
+
+```ts
+@Controller('me')
+export class UsersController {
+  @Get()                                   // signed in by default
+  getMe(@CurrentUser() user: AuthUser) { ... }
+}
+
+@Public() @Get('faculties') list() { ... } // guests too
+@Roles('MODERATOR', 'ADMIN') @Post('mod/resources/:id/approve') approve() { ... }
+```
+
+- Import `AuthUser` with `import type`: it appears in a decorated signature, and `isolatedModules` requires it.
+- Rate limits: `@Throttle({ default: { limit, ttl } })` per IP or user; per-email and per-item limits belong in the service.
 
 ### Logging
 

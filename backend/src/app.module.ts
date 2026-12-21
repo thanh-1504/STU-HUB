@@ -1,10 +1,51 @@
 import { Module } from '@nestjs/common';
-import { AppController } from './app.controller';
-import { AppService } from './app.service';
+import { ConfigModule } from '@nestjs/config';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
+import { ThrottlerModule } from '@nestjs/throttler';
+import type { Request } from 'express';
+import { validateEnv } from './config/env';
+import { HealthModule } from './core/health/health.module';
+import { MailModule } from './core/mail/mail.module';
+import { PrismaModule } from './core/prisma/prisma.module';
+import { AuthGuard } from './features/auth/auth.guard';
+import { AuthModule } from './features/auth/auth.module';
+import { CatalogModule } from './features/catalog/catalog.module';
+import { UsersModule } from './features/users/users.module';
+import { AllExceptionsFilter } from './shared/filters/all-exceptions.filter';
+import { EnvelopeInterceptor } from './shared/interceptors/envelope.interceptor';
+import { AppThrottlerGuard } from './shared/guards/app-throttler.guard';
+import { AppZodValidationPipe } from './shared/pipes/app-zod-validation.pipe';
 
 @Module({
-  imports: [],
-  controllers: [AppController],
-  providers: [AppService],
+  imports: [
+    ConfigModule.forRoot({
+      isGlobal: true,
+      cache: true,
+      validate: validateEnv,
+    }),
+    ThrottlerModule.forRoot({
+      throttlers: [
+        {
+          name: 'default',
+          ttl: 60_000,
+          limit: (context) =>
+            context.switchToHttp().getRequest<Request>().user ? 100 : 600,
+        },
+      ],
+    }),
+    PrismaModule,
+    MailModule,
+    HealthModule,
+    UsersModule,
+    CatalogModule,
+    AuthModule,
+  ],
+  providers: [
+    { provide: APP_GUARD, useExisting: AuthGuard },
+    { provide: APP_GUARD, useClass: AppThrottlerGuard },
+    { provide: APP_FILTER, useClass: AllExceptionsFilter },
+    { provide: APP_INTERCEPTOR, useClass: EnvelopeInterceptor },
+    { provide: APP_PIPE, useClass: AppZodValidationPipe },
+  ],
 })
 export class AppModule {}

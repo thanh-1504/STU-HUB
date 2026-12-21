@@ -1,0 +1,660 @@
+generator client {
+  provider               = "prisma-client"
+  output                 = "../src/generated/prisma"
+  moduleFormat           = "cjs"
+  importFileExtension    = ""
+  generatedFileExtension = "ts"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+
+enum UserRole {
+  USER
+  MODERATOR
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  BANNED
+}
+
+enum OtpPurpose {
+  VERIFY_EMAIL
+  RESET_PASSWORD
+}
+
+
+enum SubjectKind {
+  THEORY
+  PRACTICAL
+  BOTH
+}
+
+enum ResourceType {
+  EXAM
+  DOCUMENT
+  LAB
+}
+
+enum ExamTerm {
+  MIDTERM
+  FINAL
+  OTHER
+}
+
+enum ResourceStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  REMOVED
+}
+
+enum FileKind {
+  PDF
+  IMAGE
+  ZIP
+  DOCX
+  PPTX
+}
+
+enum ScanStatus {
+  PENDING
+  CLEAN
+  INFECTED
+}
+
+model User {
+  id              String     @id @default(uuid(7)) @db.Uuid
+  email           String     @unique 
+  passwordHash    String     @map("password_hash") 
+  displayName     String     @map("display_name")
+  facultyId       String?    @map("faculty_id") @db.Uuid 
+  role            UserRole   @default(USER)
+  status          UserStatus @default(ACTIVE)
+  isTrusted       Boolean    @default(false) @map("is_trusted")
+  emailVerifiedAt DateTime?  @map("email_verified_at") @db.Timestamptz(3)
+  createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  faculty            Faculty?           @relation(fields: [facultyId], references: [id], onDelete: Restrict)
+  refreshTokens      RefreshToken[]
+  resources          Resource[]
+  ratings            DocumentRating[]
+  solutions          Solution[]         @relation("SolutionAuthor")
+  requestedSolutions Solution[]         @relation("SolutionRequester")
+  solutionVotes      SolutionVote[]
+  comments           Comment[]
+  createdQuizzes     Quiz[]
+  quizAttempts       QuizAttempt[]
+  mockExamAttempts   MockExamAttempt[]
+  reviews            ModerationReview[]
+  reports            Report[]           @relation("ReportReporter")
+  resolvedReports    Report[]           @relation("ReportResolver")
+  recordedDonations  Donation[]
+
+  @@index([facultyId])
+  @@map("users")
+}
+
+model OtpCode {
+  id         String     @id @default(uuid(7)) @db.Uuid
+  email      String 
+  codeHash   String     @map("code_hash")
+  purpose    OtpPurpose
+  expiresAt  DateTime   @map("expires_at") @db.Timestamptz(3)
+  attempts   Int        @default(0)
+  consumedAt DateTime?  @map("consumed_at") @db.Timestamptz(3)
+  ipAddress  String     @map("ip_address")
+  createdAt  DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([email, createdAt])
+  @@index([ipAddress, createdAt])
+  @@map("otp_codes")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  familyId  String    @map("family_id") @db.Uuid
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  userAgent String?   @map("user_agent")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@map("refresh_tokens")
+}
+
+
+
+model Faculty {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  code      String   @unique
+  name      String
+  slug      String   @unique
+  isGeneral Boolean  @default(false) @map("is_general")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  subjects  Subject[]
+  lecturers Lecturer[]
+  users     User[]
+
+  @@map("faculties")
+}
+
+model Subject {
+  id        String      @id @default(uuid(7)) @db.Uuid
+  facultyId String      @map("faculty_id") @db.Uuid
+  code      String      @unique
+  name      String
+  slug      String
+  kind      SubjectKind
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  faculty   Faculty    @relation(fields: [facultyId], references: [id], onDelete: Restrict)
+  resources Resource[]
+
+  @@unique([facultyId, slug])
+  @@map("subjects")
+}
+
+model Lecturer {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  facultyId String   @map("faculty_id") @db.Uuid
+  name      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  faculty   Faculty    @relation(fields: [facultyId], references: [id], onDelete: Restrict)
+  resources Resource[]
+
+  @@index([facultyId])
+  @@map("lecturers")
+}
+
+
+
+model Resource {
+  id           String                   @id @default(uuid(7)) @db.Uuid
+  type         ResourceType
+  subjectId    String                   @map("subject_id") @db.Uuid
+  uploaderId   String?                  @map("uploader_id") @db.Uuid
+  title        String
+  description  String?
+  academicYear Int                      @map("academic_year")
+  semester     Int?
+  examTerm     ExamTerm?                @map("exam_term")
+  lecturerId   String?                  @map("lecturer_id") @db.Uuid
+  status       ResourceStatus           @default(PENDING)
+  approvedAt   DateTime?                @map("approved_at") @db.Timestamptz(3)
+  ratingAvg    Decimal                  @default(0) @map("rating_avg") @db.Decimal(3, 2)
+  ratingCount  Int                      @default(0) @map("rating_count")
+  searchVector Unsupported("tsvector")? @default(dbgenerated("to_tsvector('simple'::regconfig, immutable_unaccent(((title || ' '::text) || COALESCE(description, ''::text))))")) @map("search_vector")
+  createdAt    DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  subject          Subject            @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  uploader         User?              @relation(fields: [uploaderId], references: [id], onDelete: SetNull)
+  lecturer         Lecturer?          @relation(fields: [lecturerId], references: [id], onDelete: Restrict)
+  files            ResourceFile[]
+  ratings          DocumentRating[]
+  solutions        Solution[]
+  comments         Comment[]
+  quizzes          Quiz[]
+  examKey          ExamKey?
+  mockExamAttempts MockExamAttempt[]
+  reviews          ModerationReview[]
+  reports          Report[]
+
+  @@index([subjectId, type, status, academicYear(sort: Desc)])
+  @@index([status, createdAt])
+  @@index([lecturerId])
+  @@index([uploaderId])
+  @@index([searchVector], type: Gin)
+  @@map("resources")
+}
+
+model ResourceFile {
+  id           String     @id @default(uuid(7)) @db.Uuid
+  resourceId   String     @map("resource_id") @db.Uuid
+  r2Key        String     @unique @map("r2_key")
+  originalName String     @map("original_name")
+  mimeType     String     @map("mime_type")
+  fileKind     FileKind   @map("file_kind")
+  sizeBytes    BigInt     @map("size_bytes")
+  sha256       String
+  dedupeKey    String?    @unique @map("dedupe_key")
+  pageCount    Int?       @map("page_count")
+  scanStatus   ScanStatus @default(PENDING) @map("scan_status")
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  resource Resource           @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  pages    ResourceFilePage[]
+  quizzes  Quiz[]
+
+  @@index([sha256])
+  @@index([resourceId])
+  @@map("resource_files")
+}
+
+model ResourceFilePage {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  fileId     String   @map("file_id") @db.Uuid
+  pageNumber Int      @map("page_number")
+  text       String
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  file ResourceFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@unique([fileId, pageNumber])
+  @@map("resource_file_pages")
+}
+
+model DocumentRating {
+  userId     String   @map("user_id") @db.Uuid
+  resourceId String   @map("resource_id") @db.Uuid
+  stars      Int
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resource Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@id([userId, resourceId])
+  @@index([resourceId])
+  @@map("document_ratings")
+}
+
+enum SolutionSource {
+  COMMUNITY
+  AI
+}
+
+enum SolutionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  REMOVED
+}
+
+model Solution {
+  id            String         @id @default(uuid(7)) @db.Uuid
+  resourceId    String         @map("resource_id") @db.Uuid
+  authorId      String?        @map("author_id") @db.Uuid
+  requestedById String?        @map("requested_by_id") @db.Uuid
+  source        SolutionSource @default(COMMUNITY)
+  contentMd     String         @map("content_md")
+  status        SolutionStatus @default(PENDING)
+  score         Int            @default(0)
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  resource    Resource           @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  author      User?              @relation("SolutionAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  requestedBy User?              @relation("SolutionRequester", fields: [requestedById], references: [id], onDelete: SetNull)
+  images      SolutionImage[]
+  votes       SolutionVote[]
+  comments    Comment[]
+  reviews     ModerationReview[]
+  reports     Report[]
+
+  @@index([resourceId, status, score(sort: Desc)])
+  @@index([requestedById, createdAt])
+  @@index([authorId])
+  @@map("solutions")
+}
+
+model SolutionImage {
+  id         String     @id @default(uuid(7)) @db.Uuid
+  solutionId String     @map("solution_id") @db.Uuid
+  r2Key      String     @unique @map("r2_key")
+  mimeType   String     @map("mime_type")
+  sizeBytes  BigInt     @map("size_bytes")
+  sha256     String
+  position   Int
+  scanStatus ScanStatus @default(PENDING) @map("scan_status")
+  createdAt  DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  solution Solution @relation(fields: [solutionId], references: [id], onDelete: Cascade)
+
+  @@unique([solutionId, position])
+  @@map("solution_images")
+}
+
+model SolutionVote {
+  userId     String   @map("user_id") @db.Uuid
+  solutionId String   @map("solution_id") @db.Uuid
+  value      Int
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  solution Solution @relation(fields: [solutionId], references: [id], onDelete: Cascade)
+
+  @@id([userId, solutionId])
+  @@index([solutionId])
+  @@map("solution_votes")
+}
+
+model Comment {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  resourceId String    @map("resource_id") @db.Uuid
+  solutionId String?   @map("solution_id") @db.Uuid
+  authorId   String?   @map("author_id") @db.Uuid
+  parentId   String?   @map("parent_id") @db.Uuid
+  body       String
+  deletedAt  DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  resource Resource  @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  solution Solution? @relation(fields: [solutionId], references: [id], onDelete: Cascade)
+  author   User?     @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  parent   Comment?  @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies  Comment[] @relation("CommentReplies")
+  reports  Report[]
+
+  @@index([resourceId, createdAt])
+  @@index([parentId])
+  @@index([solutionId])
+  @@index([authorId])
+  @@map("comments")
+}
+
+
+enum GenerationStatus {
+  GENERATING
+  READY
+  FAILED
+}
+
+enum ExamQuestionType {
+  MCQ
+  ESSAY
+}
+
+enum AnswerSource {
+  FILE
+  AI
+  MODERATOR
+}
+
+enum MockExamStatus {
+  IN_PROGRESS
+  GRADING
+  GRADED
+  FAILED
+}
+
+model Quiz {
+  id            String           @id @default(uuid(7)) @db.Uuid
+  resourceId    String           @map("resource_id") @db.Uuid
+  fileId        String           @map("file_id") @db.Uuid
+  pageFrom      Int              @map("page_from")
+  pageTo        Int              @map("page_to")
+  label         String?
+  createdById   String?          @map("created_by_id") @db.Uuid
+  model         String
+  promptVersion Int              @map("prompt_version")
+  status        GenerationStatus @default(GENERATING)
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  resource  Resource       @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  file      ResourceFile   @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  createdBy User?          @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  questions QuizQuestion[]
+  attempts  QuizAttempt[]
+
+  @@unique([fileId, pageFrom, pageTo, promptVersion])
+  @@index([resourceId, status])
+  @@index([createdById, createdAt])
+  @@map("quizzes")
+}
+
+model QuizQuestion {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  quizId       String   @map("quiz_id") @db.Uuid
+  position     Int
+  question     String
+  options      String[]
+  correctIndex Int      @map("correct_index")
+  explanation  String?
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  quiz Quiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+
+  @@unique([quizId, position])
+  @@map("quiz_questions")
+}
+
+model QuizAttempt {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  quizId       String    @map("quiz_id") @db.Uuid
+  answers      Json
+  correctCount Int       @map("correct_count")
+  total        Int
+  finishedAt   DateTime? @map("finished_at") @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  quiz Quiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([quizId])
+  @@map("quiz_attempts")
+}
+
+model ExamKey {
+  id            String           @id @default(uuid(7)) @db.Uuid
+  resourceId    String           @unique @map("resource_id") @db.Uuid
+  model         String
+  promptVersion Int              @map("prompt_version")
+  status        GenerationStatus @default(GENERATING)
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  resource  Resource       @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  questions ExamQuestion[]
+
+  @@map("exam_keys")
+}
+
+model ExamQuestion {
+  id           String           @id @default(uuid(7)) @db.Uuid
+  examKeyId    String           @map("exam_key_id") @db.Uuid
+  position     Int
+  type         ExamQuestionType
+  question     String
+  options      String[]
+  correctIndex Int?             @map("correct_index")
+  modelAnswer  String?          @map("model_answer")
+  answerSource AnswerSource     @map("answer_source")
+  maxPoints    Int              @map("max_points") // hundredths
+  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  examKey ExamKey          @relation(fields: [examKeyId], references: [id], onDelete: Cascade)
+  answers MockExamAnswer[]
+
+  @@unique([examKeyId, position])
+  @@map("exam_questions")
+}
+
+model MockExamAttempt {
+  id            String         @id @default(uuid(7)) @db.Uuid
+  userId        String         @map("user_id") @db.Uuid
+  resourceId    String         @map("resource_id") @db.Uuid
+  durationSec   Int            @map("duration_sec")
+  startedAt     DateTime       @default(now()) @map("started_at") @db.Timestamptz(3)
+  submittedAt   DateTime?      @map("submitted_at") @db.Timestamptz(3)
+  status        MockExamStatus @default(IN_PROGRESS)
+  usesAiGrading Boolean        @map("uses_ai_grading")
+  correctCount  Int?           @map("correct_count")
+  score         Int? // hundredths, 0..1000
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user     User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resource Resource         @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  answers  MockExamAnswer[]
+
+  @@index([userId, createdAt])
+  @@index([resourceId])
+  @@map("mock_exam_attempts")
+}
+
+model MockExamAnswer {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  attemptId     String   @map("attempt_id") @db.Uuid
+  questionId    String   @map("question_id") @db.Uuid
+  selectedIndex Int?     @map("selected_index")
+  answerText    String?  @map("answer_text")
+  points        Int? // hundredths
+  feedback      String?
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  attempt  MockExamAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question ExamQuestion    @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([attemptId, questionId])
+  @@index([questionId])
+  @@map("mock_exam_answers")
+}
+
+enum RiskLevel {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum ReviewDecision {
+  APPROVED
+  REJECTED
+}
+
+enum ReportReason {
+  WRONG_CONTENT
+  COPYRIGHT
+  SPAM
+  OFFENSIVE
+  OTHER
+}
+
+enum ReportStatus {
+  OPEN
+  RESOLVED
+  DISMISSED
+}
+
+model ModerationReview {
+  id          String          @id @default(uuid(7)) @db.Uuid
+  resourceId  String?         @map("resource_id") @db.Uuid
+  solutionId  String?         @map("solution_id") @db.Uuid
+  aiRiskLevel RiskLevel?      @map("ai_risk_level")
+  aiRiskScore Int?            @map("ai_risk_score")
+  aiReasons   Json?           @map("ai_reasons")
+  reviewerId  String?         @map("reviewer_id") @db.Uuid
+  decision    ReviewDecision?
+  reason      String?
+  decidedAt   DateTime?       @map("decided_at") @db.Timestamptz(3)
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  resource Resource? @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  solution Solution? @relation(fields: [solutionId], references: [id], onDelete: Cascade)
+  reviewer User?     @relation(fields: [reviewerId], references: [id], onDelete: SetNull)
+
+  @@index([decision, createdAt])
+  @@index([resourceId])
+  @@index([solutionId])
+  @@map("moderation_reviews")
+}
+
+model Report {
+  id           String       @id @default(uuid(7)) @db.Uuid
+  reporterId   String?      @map("reporter_id") @db.Uuid
+  resourceId   String?      @map("resource_id") @db.Uuid
+  solutionId   String?      @map("solution_id") @db.Uuid
+  commentId    String?      @map("comment_id") @db.Uuid
+  reason       ReportReason
+  details      String?
+  status       ReportStatus @default(OPEN)
+  resolvedById String?      @map("resolved_by_id") @db.Uuid
+  resolvedAt   DateTime?    @map("resolved_at") @db.Timestamptz(3)
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  reporter   User?     @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: SetNull)
+  resource   Resource? @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  solution   Solution? @relation(fields: [solutionId], references: [id], onDelete: Cascade)
+  comment    Comment?  @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  resolvedBy User?     @relation("ReportResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([resourceId])
+  @@index([solutionId])
+  @@index([commentId])
+  @@map("reports")
+}
+
+
+enum DonationMethod {
+  VIETQR
+  MOMO
+}
+
+enum CostCategory {
+  HOSTING
+  STORAGE
+  AI
+  DOMAIN
+  EMAIL
+  OTHER
+}
+
+model Donation {
+  id           String         @id @default(uuid(7)) @db.Uuid
+  amountVnd    Int            @map("amount_vnd")
+  method       DonationMethod
+  reference    String         @unique
+  donorName    String?        @map("donor_name")
+  message      String?
+  isAnonymous  Boolean        @default(false) @map("is_anonymous")
+  receivedAt   DateTime       @map("received_at") @db.Timestamptz(3)
+  recordedById String?        @map("recorded_by_id") @db.Uuid
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  recordedBy User? @relation(fields: [recordedById], references: [id], onDelete: SetNull)
+
+  @@map("donations")
+}
+
+model CostRecord {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  category    CostCategory
+  amountVnd   Int          @map("amount_vnd")
+  periodMonth DateTime     @map("period_month") @db.Date
+  description String
+  receiptUrl  String?      @map("receipt_url")
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("cost_records")
+}

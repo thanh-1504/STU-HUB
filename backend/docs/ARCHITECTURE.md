@@ -38,11 +38,13 @@ One NestJS application, split into feature modules. Two things shape the design:
 
 ```
 src/
-├── main.ts                  # bootstrap: prefix, pipes, filters, Swagger (dev only)
+├── main.ts                  # starts the server
 ├── app.module.ts
+├── app.setup.ts             # prefix, CORS, request id, Swagger (dev only); shared with the e2e tests
 ├── config/                  # env schema (Zod) and typed config; the only place that reads process.env
 ├── core/                    # what the app needs in order to run; one module per external system
 │   ├── prisma/              # PrismaService, TransactionService (this.tx.run)
+│   ├── health/              # GET /health
 │   ├── storage/             # R2: presigned URLs, copy, stream, delete
 │   ├── gemini/              # raw client, used only by features/ai
 │   ├── mail/                # Resend
@@ -51,11 +53,12 @@ src/
 │   └── logger/
 ├── shared/                  # tools that features pick up; no business rules
 │   ├── decorators/          # @CurrentUser(), @Roles(), @Public()
+│   ├── guards/              # AppThrottlerGuard (per user, or per IP for guests)
 │   ├── errors/              # ErrorCode, AppException
 │   ├── filters/             # global exception filter → error envelope
 │   ├── interceptors/        # success envelope, request id
 │   ├── pipes/               # Zod validation
-│   ├── types/
+│   ├── types/               # AuthUser, Express.User
 │   └── utils/               # pagination, hashing, Vietnam-day helper
 ├── generated/prisma/        # Prisma client, not committed
 └── features/
@@ -75,11 +78,16 @@ features/catalog/
 ├── admin-catalog.controller.ts    # /admin/* routes of this feature
 ├── catalog.service.ts
 ├── catalog.repository.ts
+├── catalog.selects.ts             # Prisma select/include, imported only by repositories
+├── catalog.types.ts               # interfaces and types
+├── catalog.constants.ts
+├── catalog.helpers.ts             # small functions outside a class
 ├── dto/
 ├── tests/
 └── CONTEXT.md                     # only if the feature has business logic
 ```
 
+- Module, controller, service and repository files hold only their main class. Create `selects`, `types`, `constants` and `helpers` files only when there is something to put in them.
 - `/admin/*` and `/mod/*` routes live in the feature that owns the data, in their own controller (`admin-*.controller.ts`, `mod-*.controller.ts`).
 - Split a service by topic when it stops being easy to read, e.g. `mock-exam.service.ts`, `exam-key.service.ts`, `grading.service.ts`.
 - Background work goes in `<topic>.job.ts`: it receives the job and calls a service.
@@ -123,11 +131,19 @@ sequenceDiagram
 | Service | Rules, ownership, limits, transactions, enqueue jobs | `prisma.*`, HTTP details |
 | Repository | Prisma queries, accepts a transaction client | Decisions, calls to other services |
 
+### Global guards
+
+`AppModule` registers two guards, in this order:
+
+1. `AuthGuard` (`features/auth/auth.guard.ts`): passport-jwt checks the access token unless the route is `@Public()`; writes, `@Roles` routes, `/mod` and `/admin` re-read role and status from the DB; `@Roles` is checked last. Every passport failure becomes `UNAUTHENTICATED`.
+2. `AppThrottlerGuard` (`shared/guards`): 100 requests/min per signed-in user, 600/min per guest IP; routes override it with `@Throttle`. Counts live in process memory.
+
 ## 5. Dependencies between features
 
 ```mermaid
 graph LR
     auth --> users
+    auth --> catalog
     resources --> catalog
     resources --> upload
     resources --> submission
@@ -157,7 +173,7 @@ graph LR
     account --> comments
 ```
 
-`donations` depends on no other feature. All arrows go one way. **If a new arrow would close a loop, split out the shared part** as a low-level module; don't use `forwardRef`.
+`auth` also depends on `catalog` (sign-up checks the faculty). `donations` depends on no other feature. All arrows go one way. **If a new arrow would close a loop, split out the shared part** as a low-level module; don't use `forwardRef`.
 
 Example: an upload needs a review row (`resources` → moderation), and an approval changes the resource (moderation → `resources`). `SubmissionModule` holds the review row and knows no other feature, so both can depend on it.
 
@@ -220,9 +236,10 @@ POST /mod/resources/:id/approve → ModerationService, one transaction:
 | Auth | `JWT_ACCESS_SECRET`, `OTP_HASH_SECRET` |
 | R2 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` |
 | Gemini | `GEMINI_API_KEY`, `GEMINI_MODEL` |
-| Mail | `RESEND_API_KEY`, `MAIL_FROM` |
+| Mail | `RESEND_API_KEY`, `MAIL_FROM` (both required in production; without the key, development prints emails in the terminal) |
 | Antivirus | `CLAMAV_HOST`, `CLAMAV_PORT` |
-| Seed | `SEED_ADMIN_EMAIL` |
+| Seed (read by `prisma/seed.ts`) | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` (required with the email) |
+| E2e tests (read by `test/setup-env.ts`) | `TEST_DATABASE_URL` |
 
 - Add a group only when its feature is built, so local setup stays small.
 - `TRUST_PROXY` must match the real proxy setup. Otherwise every user appears to have the proxy's IP and the per-IP limits block everyone.

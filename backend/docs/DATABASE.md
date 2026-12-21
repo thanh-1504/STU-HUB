@@ -13,7 +13,7 @@
 - **Never** touch `DATABASE_URL` in `.env` or point commands at a non-local database.
 - Only repositories (`*.repository.ts`) import the Prisma client. Services call repositories, never `prisma.*`.
 - Schema change = edit `schema.prisma` → `npx prisma migrate dev --name <verb_noun>` → `npx prisma generate` → update this file if an entity, enum, relation or rule changed.
-- Money is integer VND. Times are `timestamptz` (UTC). No floats for money or scores that are summed.
+- Money is integer VND. Times are `timestamptz` (UTC); every `PrismaPg` adapter gets `options: PG_SESSION_OPTIONS` (`core/prisma/prisma.constants.ts`), otherwise times are stored hours off. No floats for money or scores that are summed.
 
 ## 2. Naming conventions
 
@@ -47,8 +47,7 @@ model Subject {
   faculty   Faculty     @relation(fields: [facultyId], references: [id], onDelete: Restrict)
   resources Resource[]
 
-  @@unique([facultyId, slug])
-  @@index([facultyId])
+  @@unique([facultyId, slug]) // also serves lookups by facultyId
   @@map("subjects")
 }
 ```
@@ -63,8 +62,8 @@ Only key fields are listed. Every table also has `id`, `createdAt` (and `updated
 
 | Model | Key fields | Notes |
 |---|---|---|
-| `User` | `email` (unique, stored lowercase), `displayName`, `role` (`USER`/`MODERATOR`/`ADMIN`), `status` (`ACTIVE`/`BANNED`), `isTrusted`, `emailVerifiedAt?` | Any email allowed. Disposable domains blocked in service, not DB. Any `MODERATOR` can review every upload; there is no per-faculty scope. |
-| `OtpCode` | `email`, `codeHash`, `purpose` (`LOGIN`), `expiresAt`, `attempts`, `consumedAt?`, `ipAddress` | Plain code never stored. Rate limit counts rows per email/IP in a time window. |
+| `User` | `email` (unique, stored lowercase), `passwordHash`, `displayName`, `facultyId?` → `Faculty` (`Restrict`), `role` (`USER`/`MODERATOR`/`ADMIN`), `status` (`ACTIVE`/`BANNED`), `isTrusted`, `emailVerifiedAt?` | Any email allowed. Disposable domains blocked in service, not DB. `passwordHash` is bcrypt, never returned or logged; rows created before passwords existed hold `!no-password`, which no password matches, until the seed sets one. `facultyId` is null only for the seeded admin; students pick one of the 8 faculties, never `CHUNG`. Any `MODERATOR` can review every upload; there is no per-faculty scope. |
+| `OtpCode` | `email`, `codeHash`, `purpose` (`VERIFY_EMAIL`/`RESET_PASSWORD`), `expiresAt`, `attempts`, `consumedAt?`, `ipAddress` | `codeHash` is HMAC-SHA256 with `OTP_HASH_SECRET`; the plain code is never stored. A code works only for its purpose. Sending a new code sets `expiresAt = now` on the older unused codes of the same email and purpose. Send limits count rows per email/IP in a time window. |
 | `RefreshToken` | `userId`, `tokenHash` (unique), `familyId`, `expiresAt`, `revokedAt?`, `userAgent?` | Rotation: reuse of a revoked token revokes the whole `familyId`. |
 
 **Refresh token use cases**
@@ -72,8 +71,9 @@ Only key fields are listed. Every table also has `id`, `createdAt` (and `updated
 | Action | What happens |
 |---|---|
 | Sign in | New row with a new `familyId` |
-| Refresh | Find by `tokenHash`; if valid, set `revokedAt` and insert a new row with the same `familyId`, in one transaction |
-| Revoked token used again | Set `revokedAt` on the whole `familyId` |
+| Refresh | Find by `tokenHash` (HMAC-SHA256); if valid, set `revokedAt` and insert a new row with the same `familyId`, in one transaction holding an advisory lock on the family |
+| Token replaced less than 10 s ago, family still has an active token | Accepted as a refresh (lost response, page reload): the family's active token is revoked and a new one inserted |
+| Revoked token used again otherwise | Set `revokedAt` on the whole `familyId` |
 | Sign out | Set `revokedAt` on the whole `familyId` (this device) |
 | Sign out everywhere, ban | Set `revokedAt` on every row of the `userId` |
 
@@ -93,7 +93,7 @@ One table for all three types, so search, moderation, comments and reports work 
 
 | Model | Key fields | Notes |
 |---|---|---|
-| `Resource` | `type` (`EXAM`/`DOCUMENT`/`LAB`), `subjectId`, `uploaderId?`, `title`, `description?`, `academicYear` (e.g. `2024`), `semester?` (1/2/3), `examTerm?` (`MIDTERM`/`FINAL`/`OTHER`), `lecturerId?`, `status` (`PENDING`/`APPROVED`/`REJECTED`/`REMOVED`), `approvedAt?`, `ratingAvg`, `ratingCount`, `searchVector` (tsvector) | `examTerm` only for `EXAM`. `uploaderId` is null once the uploader deleted their account. `ratingAvg/Count` are denormalized caches, updated in the same transaction as `DocumentRating`. |
+| `Resource` | `type` (`EXAM`/`DOCUMENT`/`LAB`), `subjectId`, `uploaderId?`, `title`, `description?`, `academicYear` (e.g. `2024`), `semester?` (1/2/3), `examTerm?` (`MIDTERM`/`FINAL`/`OTHER`), `lecturerId?`, `status` (`PENDING`/`APPROVED`/`REJECTED`/`REMOVED`), `approvedAt?`, `ratingAvg`, `ratingCount`, `searchVector` (tsvector) | `examTerm` only for `EXAM`. `uploaderId` is null once the uploader deleted their account. `ratingAvg` is `Decimal(3,2)`: convert it to a number in the DTO. `ratingAvg/Count` are denormalized caches, updated in the same transaction as `DocumentRating`. |
 | `ResourceFile` | `resourceId`, `r2Key` (unique), `originalName`, `mimeType`, `fileKind` (`PDF`/`IMAGE`/`ZIP`/`DOCX`/`PPTX`), `sizeBytes` (BigInt), `sha256`, `dedupeKey?` (unique), `pageCount?`, `scanStatus` (`PENDING`/`CLEAN`/`INFECTED`) | `dedupeKey` = `sha256` while the file blocks duplicates across the whole site, null once it may be uploaded again (see section 6). `pageCount`: PDF = pages, image = 1, PPTX = slides, DOCX = 1 (no fixed pages), ZIP = null. |
 | `ResourceFilePage` | `fileId`, `pageNumber` (from 1), `text` | `@@unique([fileId, pageNumber])`. OCR/extracted text per page, so a quiz can use any page range. Generated once per file. |
 | `DocumentRating` | `userId`, `resourceId`, `stars` (1–5) | PK `(userId, resourceId)`. Only for `DOCUMENT` (service check). |
@@ -142,6 +142,7 @@ erDiagram
   User ||--o{ RefreshToken : has
   Faculty ||--o{ Subject : has
   Faculty ||--o{ Lecturer : has
+  Faculty |o--o{ User : studies
   Subject ||--o{ Resource : has
   Lecturer |o--o{ Resource : teaches
   User |o--o{ Resource : uploads
@@ -173,6 +174,7 @@ erDiagram
 | Relation | onDelete | Why |
 |---|---|---|
 | Faculty → Subject → Resource | `Restrict` | Catalog is never hard-deleted. |
+| Faculty → User | `Restrict` | A faculty with students cannot be deleted. |
 | Resource → ResourceFile, Quiz, Comment, Solution, Rating | `Cascade` | Normal removal = `status = REMOVED`. Hard delete only for withdrawn submissions (section 6), account deletion and admins. |
 | ResourceFile → ResourceFilePage, Quiz | `Cascade` | Derived from the file. |
 | Solution → SolutionImage, SolutionVote, Comment | `Cascade` | Same as above. |
@@ -236,14 +238,18 @@ After commit, delete the R2 objects of the rows removed in step 4.
 | `resource_file_pages` | unique `(file_id, page_number)` | Text of a page range |
 | `solutions` | `(resource_id, status, score DESC)` | Best solution first |
 | `solutions` | unique `(resource_id) WHERE source = 'AI'` (raw SQL), `(requested_by_id, created_at)` | One AI solution per resource, daily limit |
+| `solutions` | `(author_id)` | "My solutions", account deletion |
+| `solution_votes`, `document_ratings` | `(solution_id)`, `(resource_id)` | Recompute cached counters |
+| `lecturers` | `(faculty_id)` | Lecturer filter |
 | `solution_images` | unique `r2_key`, unique `(solution_id, position)` | Images of a solution in order |
-| `comments` | `(resource_id, created_at)`, `(parent_id)` | Threads |
+| `comments` | `(resource_id, created_at)`, `(parent_id)`, `(solution_id)`, `(author_id)` | Threads, comments of a solution, account deletion |
 | `otp_codes` | `(email, created_at)`, `(ip_address, created_at)` | Rate limiting |
 | `refresh_tokens` | unique `token_hash`, `(user_id)`, `(family_id)` | Rotation / revoke |
-| `moderation_reviews` | `(decision, created_at)` | Pending reviews |
-| `reports` | `(status, created_at)` | Open reports |
+| `moderation_reviews` | `(decision, created_at)`, `(resource_id)`, `(solution_id)` | Pending reviews, review history of an item |
+| `reports` | `(status, created_at)`, `(resource_id)`, `(solution_id)`, `(comment_id)` | Open reports, existing report on an item |
 | `quizzes` | unique `(file_id, page_from, page_to, prompt_version)`, `(resource_id, status)`, `(created_by_id, created_at)` | Cache lookup, list quizzes of a document, per-user generation limit |
 | `quiz_attempts`, `mock_exam_attempts` | `(user_id, created_at)` | Progress page, daily limit of AI-graded exams |
+| `quiz_attempts`, `mock_exam_attempts` | `(quiz_id)`, `(resource_id)` | Cascade from a quiz or an exam |
 | `exam_keys` | unique `resource_id` | Key lookup, stops parallel generation |
 | `exam_questions` | unique `(exam_key_id, position)` | Questions in order |
 | `mock_exam_answers` | unique `(attempt_id, question_id)`, `(question_id)` | Answers of an attempt, cascade from a question |
@@ -254,7 +260,8 @@ Add an index only for a real query, and name that query in this table.
 
 Create with `npx prisma migrate dev --create-only`, add SQL, then apply:
 
-- Vietnamese search: "toan cao cap" must match "Toán cao cấp". A generated column only accepts `IMMUTABLE` functions and `unaccent()` is `STABLE`, so wrap it. The `search_vector` generated column must call the wrapper, never `unaccent()` directly. Add the GIN index too (field declared as `Unsupported("tsvector")?`). If the unaccent dictionary ever changes, rebuild the column.
+- **Advisory locks (no schema object).** `pg_advisory_xact_lock(hashtextextended('account:' || email, 0))` serialises sign-up and code sending for one email; `'refresh:' || familyId` serialises refreshes of one session. Both are released at commit.
+- Vietnamese search: "toan cao cap" must match "Toán cao cấp". A generated column only accepts `IMMUTABLE` functions and `unaccent()` is `STABLE`, so wrap it. The `search_vector` generated column must call the wrapper, never `unaccent()` directly. In `schema.prisma` the field is `Unsupported("tsvector")?` with a `@default(dbgenerated("..."))` holding the expression exactly as PostgreSQL reports it; without it every new migration tries to alter the column and fails. Change both together. Queries must wrap the search text too: `search_vector @@ plainto_tsquery('simple', immutable_unaccent($1))`. If the unaccent dictionary ever changes, rebuild the column.
 
   ```sql
   CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;
@@ -266,7 +273,9 @@ Create with `npx prisma migrate dev --create-only`, add SQL, then apply:
 - One AI solution per resource: `CREATE UNIQUE INDEX solutions_one_ai_per_resource ON solutions (resource_id) WHERE source = 'AI';`
 - CHECK constraints: exactly one target on `moderation_reviews` and `reports`; `cardinality(options) = 4` and `correct_index BETWEEN 0 AND 3` on `quiz_questions`; `stars BETWEEN 1 AND 5`; `page_from >= 1 AND page_to >= page_from` on `quizzes`; `value IN (-1, 1)`; `score BETWEEN 0 AND 1000` on `mock_exam_attempts`; on `exam_questions`, `MCQ` needs `correct_index >= 0 AND correct_index < cardinality(options)`.
 
-List each raw-SQL object here when you add it, because `schema.prisma` won't show it.
+The migration `add_passwords_and_faculty` adds `password_hash` with a temporary default `'!no-password'` for existing rows, then drops the default.
+
+All of the above (except the advisory locks, which live in the auth repositories) are in the migration `add_search_and_constraints`, tested in `backend/test/database.e2e-spec.ts`. List each new raw-SQL object here, because `schema.prisma` won't show it. After writing raw SQL, run `npx prisma migrate dev` again: it must report "Already in sync".
 
 ## 9. Migrations
 
@@ -274,7 +283,7 @@ List each raw-SQL object here when you add it, because `schema.prisma` won't sho
 - One logical change per migration. Commit `schema.prisma` and the migration folder together.
 - Before proposing a migration, apply it to a fresh local/throwaway DB and run tests.
 - Destructive change (drop/rename column, change type): expand → migrate data → contract, across separate migrations/deploys. Prisma treats a rename as drop + add, so edit the SQL to `RENAME COLUMN`.
-- Seed (`prisma/seed.ts`): 8 faculties + the `CHUNG` row, sample subjects, one admin. Run `npx prisma db seed` manually (Prisma 7 doesn't auto-seed).
+- Seed (`prisma/seed.ts`): 8 faculties + the `CHUNG` row, two sample shared subjects, one admin if `SEED_ADMIN_EMAIL` is set. Safe to run again. Run `npx prisma db seed` manually (Prisma 7 doesn't auto-seed).
 
 ## 10. Repository pattern reminder
 
