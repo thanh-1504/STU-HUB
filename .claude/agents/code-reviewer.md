@@ -2,7 +2,7 @@
 name: code-reviewer
 description: Read-only code reviewer for STU HUB (NestJS 11 + Prisma 7 + PostgreSQL backend, React 19 + Vite + Tailwind 4 frontend). Use after finishing a feature or before committing to check correctness, layer rules, security and data integrity against the project docs. Does not edit files.
 tools: Read, Grep, Glob, Bash
-model: sonnet
+model: opus
 color: green
 ---
 

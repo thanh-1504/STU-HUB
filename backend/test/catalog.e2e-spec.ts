@@ -74,9 +74,17 @@ describe('Catalog (e2e)', () => {
     subjectId: string,
     type: ResourceType,
     status: ResourceStatus,
+    lecturerId?: string,
   ) {
     return prisma.resource.create({
-      data: { subjectId, type, status, title: 'Test', academicYear: 2024 },
+      data: {
+        subjectId,
+        type,
+        status,
+        lecturerId,
+        title: 'Test',
+        academicYear: 2024,
+      },
       select: { id: true },
     });
   }
@@ -131,6 +139,7 @@ describe('Catalog (e2e)', () => {
     const facultyIds = [faculty, otherFaculty, general].map((f) => f.id);
     const ours = { facultyId: { in: facultyIds } };
     await prisma.resource.deleteMany({ where: { subject: ours } });
+    await prisma.lecturer.deleteMany({ where: ours });
     await prisma.subject.deleteMany({ where: ours });
     await prisma.faculty.deleteMany({ where: { id: { in: facultyIds } } });
     await prisma.user.deleteMany({ where: { email: { in: emails } } });
@@ -296,6 +305,36 @@ describe('Catalog (e2e)', () => {
       await update(subject.id, { code: subject.code, kind: 'BOTH' }).expect(
         200,
       );
+    });
+
+    it('locks the faculty once a resource of the subject has a lecturer', async () => {
+      const subject = await newSubject('Khóa khoa');
+      const move = () => update(subject.id, { facultyId: otherFaculty.id });
+      const lecturer = await prisma.lecturer.create({
+        data: { facultyId: faculty.id, name: 'GV khóa khoa' },
+      });
+      await addResource(subject.id, 'EXAM', 'REJECTED', lecturer.id);
+
+      const res = await move().expect(409);
+      expect(res.body).toMatchObject(errorOf('INVALID_STATE'));
+      // The same faculty is no change, and other fields stay editable.
+      const same = await update(subject.id, {
+        facultyId: faculty.id,
+        name: 'Khóa khoa mới',
+      }).expect(200);
+      expect(same.body).toMatchObject({
+        data: { facultyId: faculty.id, name: 'Khóa khoa mới' },
+      });
+    });
+
+    it('moves a subject whose resources have no lecturer, but not with a new code', async () => {
+      const subject = await newSubject('Chuyển khoa');
+      await addResource(subject.id, 'EXAM', 'PENDING');
+      const change = { facultyId: otherFaculty.id };
+
+      await update(subject.id, { ...change, code: newCode() }).expect(409);
+      const res = await update(subject.id, change).expect(200);
+      expect(res.body).toMatchObject({ data: change });
     });
 
     it('refuses an empty body, an unknown faculty and unknown ids', async () => {

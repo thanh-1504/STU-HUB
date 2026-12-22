@@ -18,3 +18,14 @@ process.env.JWT_ACCESS_SECRET = 'e2e-jwt-access-secret-0123456789abcdef';
 process.env.OTP_HASH_SECRET = 'e2e-otp-hash-secret-0123456789abcdefgh';
 process.env.RESEND_API_KEY = '';
 process.env.MAIL_FROM = '';
+// No real R2: tests that need storage replace StorageService with test/fake-storage.ts.
+for (const name of [
+  'R2_ACCOUNT_ID',
+  'R2_ACCESS_KEY_ID',
+  'R2_SECRET_ACCESS_KEY',
+  'R2_BUCKET',
+  // No real ClamAV either: test/fake-scanner.ts plays it.
+  'CLAMAV_HOST',
+]) {
+  process.env[name] = '';
+}

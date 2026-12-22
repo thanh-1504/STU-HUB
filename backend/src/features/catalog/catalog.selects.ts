@@ -27,6 +27,12 @@ export const subjectSelect = {
   _count: publicExamCount,
 } as const;
 
+export const lecturerSelect = {
+  id: true,
+  facultyId: true,
+  name: true,
+} as const;
+
 export const subjectDetailSelect = {
   id: true,
   code: true,

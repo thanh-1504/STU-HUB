@@ -93,7 +93,7 @@ One table for all three types, so search, moderation, comments and reports work 
 
 | Model | Key fields | Notes |
 |---|---|---|
-| `Resource` | `type` (`EXAM`/`DOCUMENT`/`LAB`), `subjectId`, `uploaderId?`, `title`, `description?`, `academicYear` (e.g. `2024`), `semester?` (1/2/3), `examTerm?` (`MIDTERM`/`FINAL`/`OTHER`), `lecturerId?`, `status` (`PENDING`/`APPROVED`/`REJECTED`/`REMOVED`), `approvedAt?`, `ratingAvg`, `ratingCount`, `searchVector` (tsvector) | `examTerm` only for `EXAM`. `uploaderId` is null once the uploader deleted their account. `ratingAvg` is `Decimal(3,2)`: convert it to a number in the DTO. `ratingAvg/Count` are denormalized caches, updated in the same transaction as `DocumentRating`. |
+| `Resource` | `type` (`EXAM`/`DOCUMENT`/`LAB`), `subjectId`, `uploaderId?`, `title`, `description?`, `academicYear` (e.g. `2024`), `semester?` (1/2/3), `examTerm?` (`MIDTERM`/`FINAL`/`OTHER`), `lecturerId?`, `status` (`PENDING`/`APPROVED`/`REJECTED`/`REMOVED`), `approvedAt?`, `removalReason?`, `removedAt?`, `removedById?`, `ratingAvg`, `ratingCount`, `searchVector` (tsvector) | `examTerm` only for `EXAM`. `uploaderId` is null once the uploader deleted their account. `removalReason`, `removedAt`, `removedById` are set together when a moderator removes an `APPROVED` resource (`removedById` → `User`, `SetNull`); a review row cannot hold this, because its decision is only `APPROVED`/`REJECTED` and never changes. `ratingAvg` is `Decimal(3,2)`: convert it to a number in the DTO. `ratingAvg/Count` are denormalized caches, updated in the same transaction as `DocumentRating`. |
 | `ResourceFile` | `resourceId`, `r2Key` (unique), `originalName`, `mimeType`, `fileKind` (`PDF`/`IMAGE`/`ZIP`/`DOCX`/`PPTX`), `sizeBytes` (BigInt), `sha256`, `dedupeKey?` (unique), `pageCount?`, `scanStatus` (`PENDING`/`CLEAN`/`INFECTED`) | `dedupeKey` = `sha256` while the file blocks duplicates across the whole site, null once it may be uploaded again (see section 6). `pageCount`: PDF = pages, image = 1, PPTX = slides, DOCX = 1 (no fixed pages), ZIP = null. |
 | `ResourceFilePage` | `fileId`, `pageNumber` (from 1), `text` | `@@unique([fileId, pageNumber])`. OCR/extracted text per page, so a quiz can use any page range. Generated once per file. |
 | `DocumentRating` | `userId`, `resourceId`, `stars` (1–5) | PK `(userId, resourceId)`. Only for `DOCUMENT` (service check). |
@@ -102,8 +102,8 @@ One table for all three types, so search, moderation, comments and reports work 
 
 | Model | Key fields | Notes |
 |---|---|---|
-| `Solution` | `resourceId`, `authorId?`, `requestedById?`, `source` (`COMMUNITY`/`AI`), `contentMd`, `status` (`PENDING`/`APPROVED`/`REJECTED`/`REMOVED`), `score` | `authorId` is null when `source = AI` or when the author deleted their account, so detect AI by `source`, never by `authorId`. UI must label AI solutions. `requestedById` = who asked for an AI solution, used only for the daily limit. `score` = cached sum of votes, sort key ("best on top"). |
-| `SolutionImage` | `solutionId`, `r2Key` (unique), `mimeType`, `sizeBytes` (BigInt), `sha256`, `position`, `scanStatus` (`PENDING`/`CLEAN`/`INFECTED`) | Optional: 0..n images per solution (e.g. photos of handwritten work). `@@unique([solutionId, position])`. |
+| `Solution` | `resourceId`, `authorId?`, `requestedById?`, `source` (`COMMUNITY`/`AI`), `contentMd`, `status` (`PENDING`/`APPROVED`/`REJECTED`/`REMOVED`), `score` | `authorId` is null when `source = AI` or when the author deleted their account, so detect AI by `source`, never by `authorId`. UI must label AI solutions. `requestedById` = who asked for an AI solution, used only for the daily limit. `score` = cached sum of votes, sort key ("best on top"). `removalReason?`, `removedAt?`, `removedById?`: set when `REMOVED`; no reason when the author removed it. |
+| `SolutionImage` | `solutionId`, `r2Key` (unique), `mimeType`, `sizeBytes` (BigInt), `sha256`, `position`, `scanStatus` (`PENDING`/`CLEAN`/`INFECTED`) | Optional: up to 5 images per solution (e.g. photos of handwritten work). `position` starts at 0; `@@unique([solutionId, position])`, so an edit first moves the kept images to free places (+1000), then to their new ones. |
 | `SolutionVote` | `userId`, `solutionId`, `value` (+1/−1) | PK `(userId, solutionId)`. Change vote = update row and `score` in one transaction. |
 | `Comment` | `resourceId`, `solutionId?`, `authorId?`, `parentId?`, `body`, `deletedAt?` | Threaded via `parentId` (self relation). Max depth 2 enforced in service. Soft delete keeps thread shape. `authorId` is null once the author deleted their account. |
 
@@ -185,7 +185,7 @@ erDiagram
 | MockExamAttempt / ExamQuestion → MockExamAnswer | `Cascade` | Correct an answer key by updating questions, never by deleting and recreating them. |
 | User → Solution (as `requestedBy`) | `SetNull` | The AI solution stays for everyone. |
 | Comment → parent Comment | `Cascade` | |
-| ModerationReview / Report → reviewer | `SetNull` | Keep audit history. |
+| ModerationReview / Report → reviewer; Resource → removedBy | `SetNull` | Keep audit history. |
 | Quiz → createdBy User | `SetNull` | Cached quiz stays for others after the account is deleted. |
 | Donation → recordedBy User | `SetNull` | The donation stays on the transparency page after the admin's account is deleted. |
 
@@ -220,6 +220,10 @@ After commit, delete the R2 objects of the rows removed in step 4.
 - Mock exams: `MCQ` is graded from the stored key, `ESSAY` with one Gemini call per attempt. Save all answer points, `score` and `status = GRADED` in one transaction. Max 3 attempts with `usesAiGrading` per user per day. Later key corrections don't change graded attempts.
 - "Per day" = calendar day in `Asia/Ho_Chi_Minh`.
 - Approval also requires every `ResourceFile` / `SolutionImage` of the target to have `scanStatus = CLEAN`, checked in the same transaction.
+- Approving a resource also requires `updated_at` to be the value the moderator read, in the same `WHERE`: an edit in between makes it fail.
+- Virus scan results are written only while `scanStatus = PENDING`. An `INFECTED` file gets `dedupeKey = sha256` back if a rejection had cleared it. An infected file of a `PENDING` resource rejects it in one transaction: review `REJECTED` with `reviewerId = null`, resource `REJECTED`, `dedupeKey = null` on its other files.
+- Solutions: approving also needs an `APPROVED` resource and the `updated_at` the moderator read, in the same `WHERE`. An edit locks the solution first, then touches its review, as a decision does. A vote locks the solution row (`FOR UPDATE`) before it reads the old vote.
+- Removal of a resource: `APPROVED` → `REMOVED` with `WHERE status = 'APPROVED'`, setting `removalReason`, `removedAt`, `removedById`. Files keep `dedupeKey`. A CHECK (`resources_removal_check`) keeps `removal_reason` and `removed_at` both set or both null.
 - OCR runs once per file: if `ResourceFilePage` rows exist, use them and don't call Gemini. Insert all pages of a file in one transaction so partial results are never cached.
 - Quiz is generated at most once per scope (`fileId + pageFrom + pageTo + promptVersion`): look up the scope first and return the cached quiz if `READY`; otherwise insert `Quiz(status = GENERATING)`. The unique key stops parallel generation (`P2002` = someone else is generating, wait for it). `FAILED` rows may be retried by updating the same row. A row still `GENERATING` 10 minutes after `updatedAt` is stuck and may be reclaimed. Both use one conditional update (`WHERE id = ? AND status = ? AND updated_at = ?`), so only one request wins.
 - Scope rules (service): `1 <= pageFrom <= pageTo <= pageCount`, no page limit per quiz, max 6 new quizzes per user per day (counted from `quizzes.created_by_id`, `FAILED` excluded; a retry sets `createdById` to the user who retries). No quiz when `pageCount` is null (ZIP). For long documents the service splits the text over several Gemini calls and saves one quiz.
@@ -231,14 +235,14 @@ After commit, delete the R2 objects of the rows removed in step 4.
 | Table | Index | Query it serves |
 |---|---|---|
 | `resources` | `(subject_id, type, status, academic_year DESC)` | Subject page tabs + year list |
-| `resources` | `(status, created_at)` | Moderation queue |
-| `resources` | GIN `search_vector` | Full-text search (`unaccent` + `simple` config for Vietnamese) |
-| `resources` | `(lecturer_id)`, `(uploader_id)` | Filters, "my uploads" |
+| `resources` | `(status, created_at)` | Moderation queue, newest public resources |
+| `resources` | GIN `search_vector` | Full-text search on title and description alone (`unaccent` + `simple` config for Vietnamese). `GET /resources?q=` does not use it: it adds the subject's words and the year to the vector, so it reads every approved row that passes the other filters (up to about 80 ms for 10,000, measured 2026-12-22). If that gets slow, store all the words in one column |
+| `resources` | `(lecturer_id)`, `(uploader_id)`, `(removed_by_id)` | Filters, "my uploads", account deletion |
 | `resource_files` | unique `dedupe_key`, unique `r2_key`, `(sha256)`, `(resource_id)` | Dedupe, file lookup |
 | `resource_file_pages` | unique `(file_id, page_number)` | Text of a page range |
 | `solutions` | `(resource_id, status, score DESC)` | Best solution first |
 | `solutions` | unique `(resource_id) WHERE source = 'AI'` (raw SQL), `(requested_by_id, created_at)` | One AI solution per resource, daily limit |
-| `solutions` | `(author_id)` | "My solutions", account deletion |
+| `solutions` | `(author_id)`, `(removed_by_id)` | "My solutions", account deletion |
 | `solution_votes`, `document_ratings` | `(solution_id)`, `(resource_id)` | Recompute cached counters |
 | `lecturers` | `(faculty_id)` | Lecturer filter |
 | `solution_images` | unique `r2_key`, unique `(solution_id, position)` | Images of a solution in order |
@@ -261,7 +265,7 @@ Add an index only for a real query, and name that query in this table.
 Create with `npx prisma migrate dev --create-only`, add SQL, then apply:
 
 - **Advisory locks (no schema object).** `pg_advisory_xact_lock(hashtextextended('account:' || email, 0))` serialises sign-up and code sending for one email; `'refresh:' || familyId` serialises refreshes of one session. Both are released at commit.
-- Vietnamese search: "toan cao cap" must match "Toán cao cấp". A generated column only accepts `IMMUTABLE` functions and `unaccent()` is `STABLE`, so wrap it. The `search_vector` generated column must call the wrapper, never `unaccent()` directly. In `schema.prisma` the field is `Unsupported("tsvector")?` with a `@default(dbgenerated("..."))` holding the expression exactly as PostgreSQL reports it; without it every new migration tries to alter the column and fails. Change both together. Queries must wrap the search text too: `search_vector @@ plainto_tsquery('simple', immutable_unaccent($1))`. If the unaccent dictionary ever changes, rebuild the column.
+- Vietnamese search: "toan cao cap" must match "Toán cao cấp". A generated column only accepts `IMMUTABLE` functions and `unaccent()` is `STABLE`, so wrap it. The `search_vector` generated column must call the wrapper, never `unaccent()` directly. In `schema.prisma` the field is `Unsupported("tsvector")?` with a `@default(dbgenerated("..."))` holding the expression exactly as PostgreSQL reports it; without it every new migration tries to alter the column and fails. Change both together. The wrapper the column calls is `immutable_search_text` (migration `split_search_words`): `immutable_unaccent`, then `-`, `_`, `.` and `/` become spaces, because PostgreSQL reads "2023-2024" as `2023` and `-2024` and "HK1/2023" as one file path. Queries must use the same function on the search text: `search_vector @@ plainto_tsquery('simple', immutable_search_text($1))`. If the unaccent dictionary ever changes, rebuild the column.
 
   ```sql
   CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;
@@ -269,13 +273,17 @@ Create with `npx prisma migrate dev --create-only`, add SQL, then apply:
   CREATE FUNCTION immutable_unaccent(text) RETURNS text
   LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
   AS $$ SELECT public.unaccent('public.unaccent'::regdictionary, $1) $$;
+
+  CREATE FUNCTION immutable_search_text(text) RETURNS text
+  LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+  AS $$ SELECT translate(public.immutable_unaccent($1), '-_./', '    ') $$;
   ```
 - One AI solution per resource: `CREATE UNIQUE INDEX solutions_one_ai_per_resource ON solutions (resource_id) WHERE source = 'AI';`
-- CHECK constraints: exactly one target on `moderation_reviews` and `reports`; `cardinality(options) = 4` and `correct_index BETWEEN 0 AND 3` on `quiz_questions`; `stars BETWEEN 1 AND 5`; `page_from >= 1 AND page_to >= page_from` on `quizzes`; `value IN (-1, 1)`; `score BETWEEN 0 AND 1000` on `mock_exam_attempts`; on `exam_questions`, `MCQ` needs `correct_index >= 0 AND correct_index < cardinality(options)`.
+- CHECK constraints: exactly one target on `moderation_reviews` and `reports`; `removal_reason` and `removed_at` set together on `resources`; `removal_reason` only with `removed_at` on `solutions` (`solutions_removal_check`); `cardinality(options) = 4` and `correct_index BETWEEN 0 AND 3` on `quiz_questions`; `stars BETWEEN 1 AND 5`; `page_from >= 1 AND page_to >= page_from` on `quizzes`; `value IN (-1, 1)`; `score BETWEEN 0 AND 1000` on `mock_exam_attempts`; on `exam_questions`, `MCQ` needs `correct_index >= 0 AND correct_index < cardinality(options)`.
 
 The migration `add_passwords_and_faculty` adds `password_hash` with a temporary default `'!no-password'` for existing rows, then drops the default.
 
-All of the above (except the advisory locks, which live in the auth repositories) are in the migration `add_search_and_constraints`, tested in `backend/test/database.e2e-spec.ts`. List each new raw-SQL object here, because `schema.prisma` won't show it. After writing raw SQL, run `npx prisma migrate dev` again: it must report "Already in sync".
+All of the above (except the advisory locks, which live in the auth repositories, `immutable_search_text` and the removal CHECKs) are in the migration `add_search_and_constraints`, tested in `backend/test/database.e2e-spec.ts`. List each new raw-SQL object here, because `schema.prisma` won't show it. After writing raw SQL, run `npx prisma migrate dev` again: it must report "Already in sync".
 
 ## 9. Migrations
 
@@ -283,6 +291,7 @@ All of the above (except the advisory locks, which live in the auth repositories
 - One logical change per migration. Commit `schema.prisma` and the migration folder together.
 - Before proposing a migration, apply it to a fresh local/throwaway DB and run tests.
 - Destructive change (drop/rename column, change type): expand → migrate data → contract, across separate migrations/deploys. Prisma treats a rename as drop + add, so edit the SQL to `RENAME COLUMN`.
+- **`pgboss` schema:** `pg-boss` creates and migrates its own schema `pgboss` in the same database when the app starts. Prisma manages only `public`, so `prisma migrate` neither sees nor changes it. Never edit its tables by hand; to drop it on a throwaway database, stop the app first. E2e tests replace the jobs service with a fake, so `_test` normally has no `pgboss` schema.
 - Seed (`prisma/seed.ts`): 8 faculties + the `CHUNG` row, two sample shared subjects, one admin if `SEED_ADMIN_EMAIL` is set. Safe to run again. Run `npx prisma db seed` manually (Prisma 7 doesn't auto-seed).
 
 ## 10. Repository pattern reminder

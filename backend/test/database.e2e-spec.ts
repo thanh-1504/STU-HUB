@@ -77,7 +77,7 @@ describe('Database constraints (e2e)', () => {
       const rows = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM resources
         WHERE id = ${resourceId}::uuid
-          AND search_vector @@ plainto_tsquery('simple', immutable_unaccent(${query}))`;
+          AND search_vector @@ plainto_tsquery('simple', immutable_search_text(${query}))`;
       expect(rows).toHaveLength(expected ? 1 : 0);
     }),
   );
@@ -97,6 +97,18 @@ describe('Database constraints (e2e)', () => {
       await add('COMMUNITY');
       await add('AI');
       await expect(add('AI')).rejects.toMatchObject({ code: 'P2002' });
+    }));
+
+  it('refuses a solution removal reason without a removal', () =>
+    withRollback(async (tx, { resourceId }) => {
+      await tx.solution.create({
+        data: { resourceId, contentMd: '', removedAt: new Date() },
+      });
+      await expect(
+        tx.solution.create({
+          data: { resourceId, contentMd: '', removalReason: 'x' },
+        }),
+      ).rejects.toThrow('solutions_removal_check');
     }));
 
   it('refuses a report with two targets', () =>

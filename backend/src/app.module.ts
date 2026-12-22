@@ -4,13 +4,21 @@ import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import { ThrottlerModule } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { validateEnv } from './config/env';
+import { AntivirusModule } from './core/antivirus/antivirus.module';
 import { HealthModule } from './core/health/health.module';
+import { JobsModule } from './core/jobs/jobs.module';
 import { MailModule } from './core/mail/mail.module';
 import { PrismaModule } from './core/prisma/prisma.module';
+import { StorageModule } from './core/storage/storage.module';
 import { AuthGuard } from './features/auth/auth.guard';
 import { AuthModule } from './features/auth/auth.module';
 import { CatalogModule } from './features/catalog/catalog.module';
+import { ModerationModule } from './features/moderation/moderation.module';
+import { ResourcesModule } from './features/resources/resources.module';
+import { SolutionsModule } from './features/solutions/solutions.module';
+import { UploadModule } from './features/upload/upload.module';
 import { UsersModule } from './features/users/users.module';
+import { VotingModule } from './features/voting/voting.module';
 import { AllExceptionsFilter } from './shared/filters/all-exceptions.filter';
 import { EnvelopeInterceptor } from './shared/interceptors/envelope.interceptor';
 import { AppThrottlerGuard } from './shared/guards/app-throttler.guard';
@@ -35,10 +43,18 @@ import { AppZodValidationPipe } from './shared/pipes/app-zod-validation.pipe';
     }),
     PrismaModule,
     MailModule,
+    StorageModule,
+    AntivirusModule,
+    JobsModule,
     HealthModule,
     UsersModule,
     CatalogModule,
     AuthModule,
+    UploadModule,
+    ResourcesModule,
+    SolutionsModule,
+    VotingModule,
+    ModerationModule,
   ],
   providers: [
     { provide: APP_GUARD, useExisting: AuthGuard },

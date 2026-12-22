@@ -48,8 +48,8 @@ src/
 │   ├── storage/             # R2: presigned URLs, copy, stream, delete
 │   ├── gemini/              # raw client, used only by features/ai
 │   ├── mail/                # Resend
-│   ├── antivirus/           # ClamAV
-│   ├── jobs/                # pg-boss: register, enqueue, schedule
+│   ├── antivirus/           # ClamAV over TCP (INSTREAM)
+│   ├── jobs/                # pg-boss: start/stop, queues, send, work, schedule
 │   └── logger/
 ├── shared/                  # tools that features pick up; no business rules
 │   ├── decorators/          # @CurrentUser(), @Roles(), @Public()
@@ -196,19 +196,22 @@ Steps 1 and 2 are mandatory before every call to `ai`; they are what prevents pa
 
 | Job | Started by | Work |
 |---|---|---|
-| Process resource | `POST /resources` | Virus scan → text per page → risk score |
-| Process solution | new or edited solution | Scan images → risk score |
+| Process resource (`process-resource`) | `POST /resources`, recovery | Virus scan (4C) → text per page → risk score (phase 6) |
+| Process solution (`process-solution`) | new or edited solution with images to scan, recovery | Scan images (5B) → risk score (phase 6) |
 | Generate quiz | `POST /resources/:id/quizzes` | Questions for one scope |
 | Generate AI solution | `POST /resources/:id/solutions/ai` | One solution per resource |
 | Prepare exam key | first `POST /resources/:id/mock-exams` | Questions and answer key |
 | Grade essays | mock exam submit, regrade | One Gemini call per attempt |
 | Close expired exams | schedule, every minute | Submit attempts whose time is over |
-| Recover stuck work | schedule, every 10 minutes | Queue again rows left unfinished |
-| Clean up | schedule, daily | Old OTP codes and expired refresh tokens |
+| Recover stuck work (`recover-resource-scans`, `recover-solution-scans`) | schedule, every 10 minutes | Queue again rows left unfinished (files or images older than 15 min that are `PENDING`, or `INFECTED` in an item still `PENDING`) |
+| Clean orphan files (`clean-orphan-files`, `clean-orphan-solution-images`) | schedule, daily 03:00 and 03:30 Vietnam time | Delete R2 objects under `resources/` and `solutions/` older than 7 days with no row |
+| Clean up | schedule, daily | Old OTP codes and expired refresh tokens (later; touches auth) |
 
 - Enqueue **after** the transaction commits. If the server dies in between, "Recover stuck work" picks the row up.
 - A job receives ids only and reads the current state. It must be safe to run twice.
 - Never keep a transaction open during a network call.
+- Job handlers live in the owner feature as `<topic>.job.ts`; they register with `JobsService` (`core/jobs`) at start-up. The worker runs in the API process for now. `pg-boss` keeps its tables in its own `pgboss` schema (`DATABASE.md` §9).
+- A failed enqueue after commit is only logged: the recovery schedule picks the row up.
 
 ### Example: upload to approval
 
@@ -222,7 +225,7 @@ POST /resources          → ResourcesService:
     4. enqueue "process resource"
 job                      → scan → text per page → ai.scoreRisk → save on the review
 POST /mod/resources/:id/approve → ModerationService, one transaction:
-    files all CLEAN → decide the review → set status APPROVED
+    files all CLEAN, not edited since it was read → set status APPROVED → decide the review
 ```
 
 ## 7. Configuration
