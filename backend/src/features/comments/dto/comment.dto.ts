@@ -1,6 +1,7 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import { paginationShape } from '../../../shared/utils/pagination';
+import { plainText } from '../../../shared/utils/plain-text';
 import { COMMENT_MAX_LENGTH } from '../comments.constants';
 
 export const listCommentsSchema = z.strictObject({
@@ -8,20 +9,8 @@ export const listCommentsSchema = z.strictObject({
   solutionId: z.uuid().optional(),
 });
 
-/** Plain text. Line breaks and tabs are allowed, other control characters are not. */
-const ALLOWED = /^(?:[^\p{Cc}]|[\n\r\t])*$/u;
-/** Invisible characters alone (U+200B) would make a blank comment; inside emoji they are fine. */
-const HAS_VISIBLE = /[^\s\p{Cc}\p{Cf}]/u;
-
 export const createCommentSchema = z.strictObject({
-  body: z
-    .string()
-    .normalize('NFC')
-    .trim()
-    .min(1)
-    .max(COMMENT_MAX_LENGTH)
-    .regex(ALLOWED)
-    .regex(HAS_VISIBLE),
+  body: plainText(COMMENT_MAX_LENGTH),
   parentId: z.uuid().optional(),
   solutionId: z.uuid().optional(),
 });

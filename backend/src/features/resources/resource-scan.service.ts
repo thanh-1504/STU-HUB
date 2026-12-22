@@ -12,7 +12,7 @@ import {
   RESOURCES_PREFIX,
   STUCK_SCAN_AFTER_MS,
 } from './resources.constants';
-import { isUniqueViolation } from './resources.helpers';
+import { isUniqueViolation } from '../../shared/utils/prisma-errors';
 import { ResourcesRepository } from './resources.repository';
 import { ResourcesService } from './resources.service';
 

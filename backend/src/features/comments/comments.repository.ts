@@ -38,6 +38,18 @@ export class CommentsRepository {
     return tx.comment.findUnique({ where: { id }, select: parentSelect });
   }
 
+  /** Holds a comment everyone can read until the transaction ends. False when hidden. */
+  async lockPublic(id: string, tx: Tx) {
+    const rows = await tx.$queryRaw<{ id: string }[]>`
+      SELECT c.id FROM comments c
+      JOIN resources r ON r.id = c.resource_id
+      LEFT JOIN solutions s ON s.id = c.solution_id
+      WHERE c.id = ${id}::uuid AND c.deleted_at IS NULL AND r.status = 'APPROVED'
+        AND (c.solution_id IS NULL OR s.status = 'APPROVED')
+      FOR UPDATE OF c`;
+    return rows.length === 1;
+  }
+
   create(
     data: CommentPlace & {
       authorId: string;

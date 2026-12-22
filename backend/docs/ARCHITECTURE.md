@@ -163,7 +163,8 @@ graph LR
     moderation --> submission
     moderation --> resources
     moderation --> solutions
-    reports --> moderation
+    reports --> resources
+    reports --> solutions
     reports --> comments
     account --> auth
     account --> users

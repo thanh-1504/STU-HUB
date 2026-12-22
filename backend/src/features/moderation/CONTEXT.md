@@ -1,6 +1,6 @@
 # moderation — context
 
-Decides which uploads become public. Phase 4C covers resources, 5A solutions; reports come in 5D.
+Decides which uploads become public. Phase 4C covers resources, 5A solutions. Reports live in `features/reports`, which removes items through their own services, not through this module.
 Contract: `docs/API_SPEC.md` §6.8. Rules: `docs/BUSINESS_RULES.md` §4. Tables: `backend/docs/DATABASE.md` §3.6 and §6.
 
 ## Two modules

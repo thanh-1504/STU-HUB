@@ -211,8 +211,8 @@ export class SolutionsService {
   }
 
   /** What a moderation decision checks first; the update checks it again. */
-  async findModerationState(id: string) {
-    const state = await this.repository.findAccessState(id);
+  async findModerationState(id: string, tx?: Tx) {
+    const state = await this.repository.findAccessState(id, tx);
     return (
       state && {
         status: state.status,
@@ -231,8 +231,8 @@ export class SolutionsService {
     return this.repository.markRejected(id, tx);
   }
 
-  markRemoved(id: string, moderatorId: string, reason: string) {
-    return this.repository.markRemoved(id, moderatorId, reason);
+  markRemoved(id: string, moderatorId: string, reason: string, tx?: Tx) {
+    return this.repository.markRemoved(id, moderatorId, reason, tx);
   }
 
   // For comments

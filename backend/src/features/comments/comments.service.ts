@@ -88,6 +88,20 @@ export class CommentsService {
     return null;
   }
 
+  // For reports
+
+  /** Call first in a report's transaction. NOT_FOUND unless everyone can read the comment. */
+  async lockPublic(tx: Tx, id: string): Promise<void> {
+    if (!(await this.repository.lockPublic(id, tx))) {
+      throw new AppException(ErrorCode.NOT_FOUND);
+    }
+  }
+
+  /** A moderator's removal, in the caller's transaction. False: it was deleted before. */
+  markRemoved(tx: Tx, id: string): Promise<boolean> {
+    return this.repository.markDeleted(id, tx);
+  }
+
   private async assertPublic({ resourceId, solutionId }: CommentPlace) {
     await this.resources.getType(resourceId); // NOT_FOUND when hidden
     if (solutionId) await this.solutions.assertPublicOn(resourceId, solutionId);

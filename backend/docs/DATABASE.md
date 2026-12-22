@@ -224,6 +224,7 @@ After commit, delete the R2 objects of the rows removed in step 4.
 - Virus scan results are written only while `scanStatus = PENDING`. An `INFECTED` file gets `dedupeKey = sha256` back if a rejection had cleared it. An infected file of a `PENDING` resource rejects it in one transaction: review `REJECTED` with `reviewerId = null`, resource `REJECTED`, `dedupeKey = null` on its other files.
 - Solutions: approving also needs an `APPROVED` resource and the `updated_at` the moderator read, in the same `WHERE`. An edit locks the solution first, then touches its review, as a decision does. A vote locks the solution row (`FOR UPDATE`) before it reads the old vote.
 - Removal of a resource: `APPROVED` → `REMOVED` with `WHERE status = 'APPROVED'`, setting `removalReason`, `removedAt`, `removedById`. Files keep `dedupeKey`. A CHECK (`resources_removal_check`) keeps `removal_reason` and `removed_at` both set or both null.
+- Reports: `REMOVE_TARGET` removes the item first, then locks its open reports in id order and closes them, in one transaction. A new report locks its item (`FOR UPDATE`) before the insert, so none is added to an item being removed.
 - OCR runs once per file: if `ResourceFilePage` rows exist, use them and don't call Gemini. Insert all pages of a file in one transaction so partial results are never cached.
 - Quiz is generated at most once per scope (`fileId + pageFrom + pageTo + promptVersion`): look up the scope first and return the cached quiz if `READY`; otherwise insert `Quiz(status = GENERATING)`. The unique key stops parallel generation (`P2002` = someone else is generating, wait for it). `FAILED` rows may be retried by updating the same row. A row still `GENERATING` 10 minutes after `updatedAt` is stuck and may be reclaimed. Both use one conditional update (`WHERE id = ? AND status = ? AND updated_at = ?`), so only one request wins.
 - Scope rules (service): `1 <= pageFrom <= pageTo <= pageCount`, no page limit per quiz, max 6 new quizzes per user per day (counted from `quizzes.created_by_id`, `FAILED` excluded; a retry sets `createdById` to the user who retries). No quiz when `pageCount` is null (ZIP). For long documents the service splits the text over several Gemini calls and saves one quiz.
@@ -250,6 +251,7 @@ After commit, delete the R2 objects of the rows removed in step 4.
 | `otp_codes` | `(email, created_at)`, `(ip_address, created_at)` | Rate limiting |
 | `refresh_tokens` | unique `token_hash`, `(user_id)`, `(family_id)` | Rotation / revoke |
 | `moderation_reviews` | `(decision, created_at)`, `(resource_id)`, `(solution_id)` | Pending reviews, review history of an item |
+| `reports` | unique `(reporter_id, resource_id)`, `(reporter_id, solution_id)`, `(reporter_id, comment_id)`, each `WHERE status = 'OPEN'` (raw SQL) | One open report per user and item |
 | `reports` | `(status, created_at)`, `(resource_id)`, `(solution_id)`, `(comment_id)` | Open reports, existing report on an item |
 | `quizzes` | unique `(file_id, page_from, page_to, prompt_version)`, `(resource_id, status)`, `(created_by_id, created_at)` | Cache lookup, list quizzes of a document, per-user generation limit |
 | `quiz_attempts`, `mock_exam_attempts` | `(user_id, created_at)` | Progress page, daily limit of AI-graded exams |
@@ -278,12 +280,13 @@ Create with `npx prisma migrate dev --create-only`, add SQL, then apply:
   LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
   AS $$ SELECT translate(public.immutable_unaccent($1), '-_./', '    ') $$;
   ```
+- One open report per user and item: `reports_one_open_per_resource`, `reports_one_open_per_solution`, `reports_one_open_per_comment`, unique on `reporter_id` and the target `WHERE status = 'OPEN'`.
 - One AI solution per resource: `CREATE UNIQUE INDEX solutions_one_ai_per_resource ON solutions (resource_id) WHERE source = 'AI';`
 - CHECK constraints: exactly one target on `moderation_reviews` and `reports`; `removal_reason` and `removed_at` set together on `resources`; `removal_reason` only with `removed_at` on `solutions` (`solutions_removal_check`); `cardinality(options) = 4` and `correct_index BETWEEN 0 AND 3` on `quiz_questions`; `stars BETWEEN 1 AND 5`; `page_from >= 1 AND page_to >= page_from` on `quizzes`; `value IN (-1, 1)`; `score BETWEEN 0 AND 1000` on `mock_exam_attempts`; on `exam_questions`, `MCQ` needs `correct_index >= 0 AND correct_index < cardinality(options)`.
 
 The migration `add_passwords_and_faculty` adds `password_hash` with a temporary default `'!no-password'` for existing rows, then drops the default.
 
-All of the above (except the advisory locks, which live in the auth repositories, `immutable_search_text` and the removal CHECKs) are in the migration `add_search_and_constraints`, tested in `backend/test/database.e2e-spec.ts`. List each new raw-SQL object here, because `schema.prisma` won't show it. After writing raw SQL, run `npx prisma migrate dev` again: it must report "Already in sync".
+All of the above (except the advisory locks, which live in the auth repositories, `immutable_search_text`, the removal CHECKs and the report indexes, which are in `add_open_report_uniqueness`) are in the migration `add_search_and_constraints`, tested in `backend/test/database.e2e-spec.ts`. List each new raw-SQL object here, because `schema.prisma` won't show it. After writing raw SQL, run `npx prisma migrate dev` again: it must report "Already in sync".
 
 ## 9. Migrations
 
