@@ -79,7 +79,13 @@ async function main() {
         role: 'ADMIN',
         emailVerifiedAt: now,
       },
-      update: { role: 'ADMIN', passwordHash, emailVerifiedAt: now },
+      // ACTIVE too: the way back in when this account was banned.
+      update: {
+        role: 'ADMIN',
+        status: 'ACTIVE',
+        passwordHash,
+        emailVerifiedAt: now,
+      },
     });
     console.log('Admin account ready');
   } else {

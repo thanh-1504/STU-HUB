@@ -43,6 +43,6 @@ import { TokenService } from './token.service';
     JwtStrategy,
     AuthGuard,
   ],
-  exports: [AuthGuard],
+  exports: [AuthGuard, TokenService],
 })
 export class AuthModule {}

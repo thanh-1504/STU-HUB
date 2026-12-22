@@ -19,6 +19,7 @@ import { ResourcesModule } from './features/resources/resources.module';
 import { CommentsModule } from './features/comments/comments.module';
 import { SolutionsModule } from './features/solutions/solutions.module';
 import { UploadModule } from './features/upload/upload.module';
+import { AccountModule } from './features/users/account.module';
 import { UsersModule } from './features/users/users.module';
 import { VotingModule } from './features/voting/voting.module';
 import { AllExceptionsFilter } from './shared/filters/all-exceptions.filter';
@@ -52,6 +53,7 @@ import { AppZodValidationPipe } from './shared/pipes/app-zod-validation.pipe';
     UsersModule,
     CatalogModule,
     AuthModule,
+    AccountModule,
     UploadModule,
     ResourcesModule,
     SolutionsModule,

@@ -17,7 +17,7 @@ Product rules: `docs/BUSINESS_RULES.md` §2. Contract: `docs/API_SPEC.md` §5, �
 | `disposable-email.ts`, `otp-mail.ts` | Blocklist, email text |
 | `auth.constants.ts`, `auth.types.ts`, `auth.helpers.ts` | Every limit, duration and answer message; types; small functions (client info, session response, `RATE_LIMITED` error) |
 
-`User` belongs to `users`: this feature changes it only through `UsersService`, passing its transaction.
+`User` belongs to `users`: this feature changes it only through `UsersService`, passing its transaction. `TokenService` is exported for `AccountModule`, which revokes all sessions in the transaction of a ban.
 
 ## Flows
 
