@@ -66,6 +66,29 @@ export class PublicResourcesRepository {
     });
   }
 
+  /**
+   * Holds a public resource until the transaction ends, so ratings of it run one after
+   * another. Undefined when it is missing or not public.
+   */
+  async lockPublic(id: string, tx: Tx) {
+    const rows = await tx.$queryRaw<
+      { type: ResourceType; uploaderId: string | null }[]
+    >`
+      SELECT r.type, r.uploader_id AS "uploaderId" FROM resources r
+      WHERE r.id = ${id}::uuid AND ${PUBLIC_ONLY}
+      FOR UPDATE`;
+    return rows.at(0);
+  }
+
+  /** `ratingAvg` is stored with 2 decimals; the stored values come back. */
+  setRating(id: string, ratingAvg: number, ratingCount: number, tx: Tx) {
+    return tx.resource.update({
+      where: { id },
+      data: { ratingAvg: ratingAvg.toFixed(2), ratingCount },
+      select: { ratingAvg: true, ratingCount: true },
+    });
+  }
+
   /** Other resources of the subject: the same type first, then the newest. */
   async findRelated(
     resource: { id: string; type: ResourceType; subject: { id: string } },

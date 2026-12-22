@@ -50,6 +50,11 @@ export class SolutionsRepository {
     });
   }
 
+  async isPublicOn(resourceId: string, id: string, tx: Tx = this.prisma) {
+    const where = { ...PUBLIC_ONLY, id, resourceId };
+    return (await tx.solution.count({ where })) > 0;
+  }
+
   create(
     data: {
       id: string;

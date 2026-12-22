@@ -9,7 +9,7 @@ Contract: `docs/API_SPEC.md` §6.1 (`GET /me/solutions`) and §6.4. Rules: `docs
 - **Public means solution and resource are both `APPROVED`.** `PUBLIC_ONLY` in the repository holds both conditions; `lockPublic` repeats them in SQL.
 - **Every edit goes back to `PENDING`**, so nobody reads content a moderator has not read. The open review is reused without its old AI score; after a decision a new review opens. Votes are kept.
 - **Order inside a transaction: solution first, then review**, in edits and in moderation decisions. The update locks the solution row, so two edits cannot open two reviews and nothing deadlocks.
-- **Delete:** `APPROVED` becomes `REMOVED` with `removedById` = the author and no reason; `PENDING` and `REJECTED` are deleted with their votes, reviews and reports. The solution row is locked first, so an approval or edit in progress finishes before the status and the images are read.
+- **Delete:** `APPROVED` becomes `REMOVED` with `removedById` = the author and no reason; `PENDING` and `REJECTED` are deleted with their votes, comments, reviews and reports. The solution row is locked first, so an approval or edit in progress finishes before the status and the images are read.
 - Someone else's solution is `NOT_FOUND` unless it is public (`FORBIDDEN`).
 - 10 edits per solution per day in Vietnam (`SolutionEditLimitService`), counted after the ownership and state checks. The count lives in the throttler's storage, so a restart resets it.
 

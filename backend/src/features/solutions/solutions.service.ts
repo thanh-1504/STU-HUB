@@ -235,6 +235,15 @@ export class SolutionsService {
     return this.repository.markRemoved(id, moderatorId, reason);
   }
 
+  // For comments
+
+  /** NOT_FOUND unless everyone can see the solution, and it answers this resource. */
+  async assertPublicOn(resourceId: string, id: string): Promise<void> {
+    if (!(await this.repository.isPublicOn(resourceId, id))) {
+      throw new AppException(ErrorCode.NOT_FOUND);
+    }
+  }
+
   // For voting
 
   /** Call first in a vote's transaction. NOT_FOUND unless everyone can see the solution. */

@@ -105,7 +105,7 @@ One table for all three types, so search, moderation, comments and reports work 
 | `Solution` | `resourceId`, `authorId?`, `requestedById?`, `source` (`COMMUNITY`/`AI`), `contentMd`, `status` (`PENDING`/`APPROVED`/`REJECTED`/`REMOVED`), `score` | `authorId` is null when `source = AI` or when the author deleted their account, so detect AI by `source`, never by `authorId`. UI must label AI solutions. `requestedById` = who asked for an AI solution, used only for the daily limit. `score` = cached sum of votes, sort key ("best on top"). `removalReason?`, `removedAt?`, `removedById?`: set when `REMOVED`; no reason when the author removed it. |
 | `SolutionImage` | `solutionId`, `r2Key` (unique), `mimeType`, `sizeBytes` (BigInt), `sha256`, `position`, `scanStatus` (`PENDING`/`CLEAN`/`INFECTED`) | Optional: up to 5 images per solution (e.g. photos of handwritten work). `position` starts at 0; `@@unique([solutionId, position])`, so an edit first moves the kept images to free places (+1000), then to their new ones. |
 | `SolutionVote` | `userId`, `solutionId`, `value` (+1/−1) | PK `(userId, solutionId)`. Change vote = update row and `score` in one transaction. |
-| `Comment` | `resourceId`, `solutionId?`, `authorId?`, `parentId?`, `body`, `deletedAt?` | Threaded via `parentId` (self relation). Max depth 2 enforced in service. Soft delete keeps thread shape. `authorId` is null once the author deleted their account. |
+| `Comment` | `resourceId`, `solutionId?`, `authorId?`, `parentId?`, `body`, `deletedAt?` | Threaded via `parentId` (self relation). Max depth 2 enforced in service. Soft delete keeps thread shape and the `body` (never returned; evidence for reports). `authorId` is null once the author deleted their account. |
 
 ### 3.5 AI quiz & practice
 

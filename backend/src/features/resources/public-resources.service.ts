@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { Tx } from '../../core/prisma/prisma.types';
 import type { ResourceType } from '../../generated/prisma/enums';
 import { AppException } from '../../shared/errors/app.exception';
 import { ErrorCode } from '../../shared/errors/error-code';
@@ -49,6 +50,22 @@ export class PublicResourcesService {
     const row = await this.repository.findType(id);
     if (!row) throw new AppException(ErrorCode.NOT_FOUND);
     return row.type;
+  }
+
+  /** Call first in a rating's transaction. NOT_FOUND when hidden. */
+  async lockPublic(tx: Tx, id: string) {
+    const row = await this.repository.lockPublic(id, tx);
+    if (!row) throw new AppException(ErrorCode.NOT_FOUND);
+    return row;
+  }
+
+  /** In the same transaction as the rating row. */
+  async applyRating(tx: Tx, id: string, average: number, count: number) {
+    const row = await this.repository.setRating(id, average, count, tx);
+    return {
+      ratingAvg: row.ratingAvg.toNumber(),
+      ratingCount: row.ratingCount,
+    };
   }
 
   /** The same answer for a missing and a hidden resource. */

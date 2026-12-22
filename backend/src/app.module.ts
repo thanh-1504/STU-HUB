@@ -15,6 +15,7 @@ import { AuthModule } from './features/auth/auth.module';
 import { CatalogModule } from './features/catalog/catalog.module';
 import { ModerationModule } from './features/moderation/moderation.module';
 import { ResourcesModule } from './features/resources/resources.module';
+import { CommentsModule } from './features/comments/comments.module';
 import { SolutionsModule } from './features/solutions/solutions.module';
 import { UploadModule } from './features/upload/upload.module';
 import { UsersModule } from './features/users/users.module';
@@ -54,6 +55,7 @@ import { AppZodValidationPipe } from './shared/pipes/app-zod-validation.pipe';
     ResourcesModule,
     SolutionsModule,
     VotingModule,
+    CommentsModule,
     ModerationModule,
   ],
   providers: [
