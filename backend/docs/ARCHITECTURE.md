@@ -50,6 +50,7 @@ src/
 │   ├── mail/                # Resend
 │   ├── antivirus/           # ClamAV over TCP (INSTREAM)
 │   ├── jobs/                # pg-boss: start/stop, queues, send, work, schedule
+│   ├── realtime/            # Socket.IO settings (path, CORS, limits); gateways live in features
 │   └── logger/
 ├── shared/                  # tools that features pick up; no business rules
 │   ├── decorators/          # @CurrentUser(), @Roles(), @Public()
@@ -154,6 +155,10 @@ graph LR
     solutions --> ai
     voting --> resources
     saved --> resources
+    notifications --> users
+    resources --> notifications
+    solutions --> notifications
+    comments --> notifications
     voting --> solutions
     comments --> resources
     comments --> solutions
@@ -207,6 +212,7 @@ Steps 1 and 2 are mandatory before every call to `ai`; they are what prevents pa
 | Close expired exams | schedule, every minute | Submit attempts whose time is over |
 | Recover stuck work (`recover-resource-scans`, `recover-solution-scans`) | schedule, every 10 minutes | Queue again rows left unfinished (files or images older than 15 min that are `PENDING`, or `INFECTED` in an item still `PENDING`) |
 | Clean orphan files (`clean-orphan-files`, `clean-orphan-solution-images`) | schedule, daily 03:00 and 03:30 Vietnam time | Delete R2 objects under `resources/` and `solutions/` older than 7 days with no row |
+| Clean notifications (`clean-notifications`) | schedule, daily 04:00 Vietnam time | Delete notifications whose latest event is over 90 days old |
 | Clean up | schedule, daily | Old OTP codes and expired refresh tokens (later; touches auth) |
 
 - Enqueue **after** the transaction commits. If the server dies in between, "Recover stuck work" picks the row up.
@@ -214,6 +220,10 @@ Steps 1 and 2 are mandatory before every call to `ai`; they are what prevents pa
 - Never keep a transaction open during a network call.
 - Job handlers live in the owner feature as `<topic>.job.ts`; they register with `JobsService` (`core/jobs`) at start-up. The worker runs in the API process for now. `pg-boss` keeps its tables in its own `pgboss` schema (`DATABASE.md` §9).
 - A failed enqueue after commit is only logged: the recovery schedule picks the row up.
+
+### After a commit, without a job
+
+`TransactionService.afterCommit(tx, callback)` runs a callback once the transaction has committed, never after a rollback. Only for what may get lost, like the live signal of `notifications`. Work that must happen is a job.
 
 ### Example: upload to approval
 

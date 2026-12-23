@@ -14,6 +14,7 @@ import { AuthGuard } from './features/auth/auth.guard';
 import { AuthModule } from './features/auth/auth.module';
 import { CatalogModule } from './features/catalog/catalog.module';
 import { ModerationModule } from './features/moderation/moderation.module';
+import { NotificationsModule } from './features/notifications/notifications.module';
 import { ReportsModule } from './features/reports/reports.module';
 import { ResourcesModule } from './features/resources/resources.module';
 import { SavedModule } from './features/saved/saved.module';
@@ -61,6 +62,7 @@ import { AppZodValidationPipe } from './shared/pipes/app-zod-validation.pipe';
     VotingModule,
     CommentsModule,
     SavedModule,
+    NotificationsModule,
     ModerationModule,
     ReportsModule,
   ],

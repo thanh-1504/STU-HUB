@@ -143,7 +143,15 @@ export class ResourceScanService {
     }
     const rejected = await this.tx.run(async (tx) => {
       // Same order as a moderator's decision (resource, then review): no deadlock.
-      if (!(await this.resources.markRejected(tx, resourceId))) return false;
+      if (
+        !(await this.resources.markRejected(
+          tx,
+          resourceId,
+          MALWARE_REJECTION_REASON,
+        ))
+      ) {
+        return false;
+      }
       const decided = await this.submission.decideResource(tx, {
         resourceId,
         decision: 'REJECTED',

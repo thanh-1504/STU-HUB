@@ -67,3 +67,9 @@ export const moderationSolutionSelect = {
   removedBy: { select: { id: true, displayName: true } },
   images: orderedImages,
 } as const;
+
+export const solutionPeopleSelect = {
+  authorId: true,
+  resourceId: true,
+  resource: { select: { uploaderId: true } },
+} as const;

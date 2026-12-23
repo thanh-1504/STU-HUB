@@ -26,6 +26,7 @@ Contract: `docs/API_SPEC.md` §6.8. Rules: `docs/BUSINESS_RULES.md` §4. Tables:
 - `SolutionModerationService` follows the rules above: version read, own submission refused, one transaction, solution first and then its review.
 - Approving needs every image `CLEAN` (`SCAN_NOT_CLEAN`) and an `APPROVED` resource. Solutions of a hidden resource are left out of the queue; rejecting them still works.
 - AI solutions have no review, so they can be removed but never approved or rejected.
+- The notification about a decision is written by `resources` and `solutions` in `markApproved`, `markRejected` and `markRemoved`, in the same transaction; `moderation` only passes the reason on.
 - One review per edit after a decision: the history of a solution can be long.
 
 ## Easy to get wrong

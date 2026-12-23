@@ -6,6 +6,7 @@ import type { UploadService } from '../../upload/upload.service';
 import type { SolutionEditLimitService } from '../solution-edit-limit.service';
 import type { SolutionImageLinksService } from '../solution-image-links.service';
 import type { SolutionImagesRepository } from '../solution-images.repository';
+import type { SolutionNotifierService } from '../solution-notifier.service';
 import type { SolutionScanService } from '../solution-scan.service';
 import type { SolutionsRepository } from '../solutions.repository';
 import { SolutionsService } from '../solutions.service';
@@ -39,6 +40,7 @@ describe('SolutionsService: image copies after a failed transaction', () => {
     { replace: jest.fn() } as unknown as SolutionImagesRepository,
     {} as SolutionImageLinksService,
     { queue } as unknown as SolutionScanService,
+    {} as SolutionNotifierService,
   );
 
   beforeEach(() => {

@@ -18,6 +18,7 @@ export const commentSelect = {
 } satisfies Prisma.CommentSelect;
 
 export const parentSelect = {
+  authorId: true,
   resourceId: true,
   solutionId: true,
   parentId: true,

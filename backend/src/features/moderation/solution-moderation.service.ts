@@ -62,7 +62,7 @@ export class SolutionModerationService {
         reviewerId: moderator.id,
         reason,
       },
-      (tx) => this.solutions.markRejected(tx, id),
+      (tx) => this.solutions.markRejected(tx, id, reason),
     );
     return this.detail(id);
   }

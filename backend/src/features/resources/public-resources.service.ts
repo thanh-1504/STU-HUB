@@ -79,6 +79,11 @@ export class PublicResourcesService {
     return row.type;
   }
 
+  /** Whom to tell about a comment. Null when the account or the public resource is gone. */
+  findUploaderId(tx: Tx, id: string): Promise<string | null> {
+    return this.repository.findUploaderId(id, tx);
+  }
+
   /** Call first in a rating's transaction. NOT_FOUND when hidden. */
   async lockPublic(tx: Tx, id: string) {
     const row = await this.repository.lockPublic(id, tx);

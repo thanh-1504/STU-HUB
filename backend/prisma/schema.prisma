@@ -86,6 +86,7 @@ model User {
   ratings            DocumentRating[]
   downloads          ResourceDownload[]
   savedResources     SavedResource[]
+  notifications      Notification[]
   solutions          Solution[]         @relation("SolutionAuthor")
   requestedSolutions Solution[]         @relation("SolutionRequester")
   solutionVotes      SolutionVote[]
@@ -216,6 +217,7 @@ model Resource {
   ratings          DocumentRating[]
   downloads        ResourceDownload[]
   saves            SavedResource[]
+  notifications    Notification[]
   solutions        Solution[]
   comments         Comment[]
   quizzes          Quiz[]
@@ -339,15 +341,16 @@ model Solution {
   createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  resource    Resource           @relation(fields: [resourceId], references: [id], onDelete: Cascade)
-  author      User?              @relation("SolutionAuthor", fields: [authorId], references: [id], onDelete: SetNull)
-  requestedBy User?              @relation("SolutionRequester", fields: [requestedById], references: [id], onDelete: SetNull)
-  removedBy   User?              @relation("SolutionRemover", fields: [removedById], references: [id], onDelete: SetNull)
-  images      SolutionImage[]
-  votes       SolutionVote[]
-  comments    Comment[]
-  reviews     ModerationReview[]
-  reports     Report[]
+  resource      Resource           @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  author        User?              @relation("SolutionAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  requestedBy   User?              @relation("SolutionRequester", fields: [requestedById], references: [id], onDelete: SetNull)
+  removedBy     User?              @relation("SolutionRemover", fields: [removedById], references: [id], onDelete: SetNull)
+  notifications Notification[]
+  images        SolutionImage[]
+  votes         SolutionVote[]
+  comments      Comment[]
+  reviews       ModerationReview[]
+  reports       Report[]
 
   @@index([resourceId, status, score(sort: Desc)])
   @@index([requestedById, createdAt])
@@ -400,12 +403,13 @@ model Comment {
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  resource Resource  @relation(fields: [resourceId], references: [id], onDelete: Cascade)
-  solution Solution? @relation(fields: [solutionId], references: [id], onDelete: Cascade)
-  author   User?     @relation(fields: [authorId], references: [id], onDelete: SetNull)
-  parent   Comment?  @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
-  replies  Comment[] @relation("CommentReplies")
-  reports  Report[]
+  resource      Resource       @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  solution      Solution?      @relation(fields: [solutionId], references: [id], onDelete: Cascade)
+  author        User?          @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  parent        Comment?       @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  notifications Notification[]
+  replies       Comment[]      @relation("CommentReplies")
+  reports       Report[]
 
   @@index([resourceId, createdAt])
   @@index([parentId])
@@ -651,6 +655,48 @@ model Report {
   @@index([solutionId])
   @@index([commentId])
   @@map("reports")
+}
+
+enum NotificationType {
+  RESOURCE_APPROVED
+  RESOURCE_REJECTED
+  RESOURCE_REMOVED
+  SOLUTION_APPROVED
+  SOLUTION_REJECTED
+  SOLUTION_REMOVED
+  NEW_SOLUTION
+  NEW_COMMENT
+  NEW_REPLY
+}
+
+model Notification {
+  id         String           @id @default(uuid(7)) @db.Uuid
+  userId     String           @map("user_id") @db.Uuid
+  type       NotificationType
+  resourceId String           @map("resource_id") @db.Uuid
+  solutionId String?          @map("solution_id") @db.Uuid
+  /// The latest comment of a group.
+  commentId  String?          @map("comment_id") @db.Uuid
+  reason     String?
+  /// Events with the same key share one unread row (partial unique index, see the migration).
+  groupKey   String?          @map("group_key")
+  count      Int              @default(1)
+  /// The latest event of the group. Not `updatedAt`: reading must not change it.
+  occurredAt DateTime         @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  readAt     DateTime?        @map("read_at") @db.Timestamptz(3)
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resource Resource  @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  solution Solution? @relation(fields: [solutionId], references: [id], onDelete: Cascade)
+  comment  Comment?  @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  @@index([userId, occurredAt(sort: Desc)])
+  @@index([resourceId])
+  @@index([solutionId])
+  @@index([commentId])
+  @@index([occurredAt])
+  @@map("notifications")
 }
 
 enum DonationMethod {

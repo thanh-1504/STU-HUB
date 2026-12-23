@@ -5,6 +5,7 @@ import { AppException } from '../../shared/errors/app.exception';
 import { ErrorCode } from '../../shared/errors/error-code';
 import type { AuthUser } from '../../shared/types/auth-user';
 import { Paginated } from '../../shared/utils/pagination';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PublicResourcesService } from '../resources/public-resources.service';
 import { SolutionsService } from '../solutions/solutions.service';
 import { MAX_REPLIES } from './comments.constants';
@@ -28,6 +29,7 @@ export class CommentsService {
     private readonly tx: TransactionService,
     private readonly resources: PublicResourcesService,
     private readonly solutions: SolutionsService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /** Without `solutionId`: only the comments on the resource itself. */
@@ -56,11 +58,25 @@ export class CommentsService {
     const place = { resourceId, solutionId: solutionId ?? null };
     await this.assertPublic(place);
     const row = await this.tx.run(async (tx) => {
-      if (parentId) await this.assertCanReply(tx, parentId, place);
-      return this.repository.create(
+      // One person per comment: whoever wrote what it answers.
+      const recipientId = parentId
+        ? await this.lockParentAuthor(tx, parentId, place)
+        : await this.findOwnerId(tx, place);
+      const created = await this.repository.create(
         { ...place, authorId: user.id, parentId: parentId ?? null, body },
         tx,
       );
+      await this.notifications.notifyComment(
+        tx,
+        {
+          ...place,
+          userId: recipientId,
+          commentId: created.id,
+          parentId: parentId ?? null,
+        },
+        user.id,
+      );
+      return created;
     });
     this.logger.log(
       `comment created commentId=${row.id} resourceId=${resourceId} userId=${user.id}`,
@@ -107,8 +123,18 @@ export class CommentsService {
     if (solutionId) await this.solutions.assertPublicOn(resourceId, solutionId);
   }
 
+  private findOwnerId(tx: Tx, { resourceId, solutionId }: CommentPlace) {
+    return solutionId
+      ? this.solutions.findAuthorId(tx, solutionId)
+      : this.resources.findUploaderId(tx, resourceId);
+  }
+
   /** Locks the parent, so it cannot be deleted or filled up before the reply is saved. */
-  private async assertCanReply(tx: Tx, parentId: string, place: CommentPlace) {
+  private async lockParentAuthor(
+    tx: Tx,
+    parentId: string,
+    place: CommentPlace,
+  ): Promise<string | null> {
     const parent = await this.repository.lockParent(parentId, tx);
     if (
       !parent ||
@@ -122,5 +148,6 @@ export class CommentsService {
     if (parent.deletedAt || parent._count.replies >= MAX_REPLIES) {
       throw new AppException(ErrorCode.INVALID_STATE);
     }
+    return parent.authorId;
   }
 }

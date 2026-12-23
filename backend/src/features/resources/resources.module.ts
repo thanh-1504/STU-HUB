@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { CatalogModule } from '../catalog/catalog.module';
 import { SubmissionModule } from '../moderation/submission.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 import { UploadModule } from '../upload/upload.module';
 import { CleanOrphanFilesJob } from './clean-orphan-files.job';
 import { ProcessResourceJob } from './process-resource.job';
@@ -14,7 +15,7 @@ import { ResourcesRepository } from './resources.repository';
 import { ResourcesService } from './resources.service';
 
 @Module({
-  imports: [CatalogModule, UploadModule, SubmissionModule],
+  imports: [CatalogModule, UploadModule, SubmissionModule, NotificationsModule],
   controllers: [ResourcesController],
   providers: [
     ResourcesService,

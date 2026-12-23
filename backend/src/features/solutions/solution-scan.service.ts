@@ -6,6 +6,7 @@ import { OrphanCleanerService } from '../upload/orphan-cleaner.service';
 import { MALWARE_REJECTION_REASON } from '../upload/upload.constants';
 import { isStorageError } from '../upload/upload.helpers';
 import { UploadService } from '../upload/upload.service';
+import { SolutionNotifierService } from './solution-notifier.service';
 import { SolutionImagesRepository } from './solution-images.repository';
 import {
   PROCESS_SOLUTION_JOB,
@@ -31,6 +32,7 @@ export class SolutionScanService {
     private readonly orphans: OrphanCleanerService,
     private readonly submission: SubmissionService,
     private readonly jobs: JobsService,
+    private readonly notifier: SolutionNotifierService,
   ) {}
 
   /** After commit. A failure only logs: the recovery job queues it again later. */
@@ -148,6 +150,7 @@ export class SolutionScanService {
       if (!decided) {
         throw new Error('pending solution without a pending review');
       }
+      await this.notifier.rejected(tx, solutionId, MALWARE_REJECTION_REASON);
       return true;
     });
     if (rejected) {

@@ -10,6 +10,8 @@ import { Paginated } from '../../shared/utils/pagination';
 import { uuidV7 } from '../../shared/utils/uuid-v7';
 import { CatalogService } from '../catalog/catalog.service';
 import { SubmissionService } from '../moderation/submission.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import type { NewNotification } from '../notifications/notifications.types';
 import type { AcceptedFile } from '../upload/upload.types';
 import { UploadService } from '../upload/upload.service';
 import type { CreateResourceDto } from './dto/create-resource.dto';
@@ -48,6 +50,7 @@ export class ResourcesService {
     private readonly submission: SubmissionService,
     private readonly jobs: JobsService,
     private readonly storage: StorageService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async create(
@@ -165,19 +168,62 @@ export class ResourcesService {
   }
 
   /** Inside the caller's transaction, with the review decision. False: nothing changed. */
-  markApproved(tx: Tx, id: string, seenUpdatedAt: Date): Promise<boolean> {
-    return this.repository.markApproved(id, seenUpdatedAt, tx);
-  }
-
-  /** PENDING → REJECTED and the clean files may be sent again. False: nothing changed. */
-  async markRejected(tx: Tx, id: string): Promise<boolean> {
-    if (!(await this.repository.markRejected(id, tx))) return false;
-    await this.repository.releaseDedupeKeys(id, tx);
+  async markApproved(
+    tx: Tx,
+    id: string,
+    seenUpdatedAt: Date,
+  ): Promise<boolean> {
+    if (!(await this.repository.markApproved(id, seenUpdatedAt, tx))) {
+      return false;
+    }
+    await this.notifyUploader(tx, id, { type: 'RESOURCE_APPROVED' });
     return true;
   }
 
-  markRemoved(id: string, moderatorId: string, reason: string, tx?: Tx) {
-    return this.repository.markRemoved(id, moderatorId, reason, tx);
+  /** PENDING → REJECTED and the clean files may be sent again. False: nothing changed. */
+  async markRejected(tx: Tx, id: string, reason: string): Promise<boolean> {
+    if (!(await this.repository.markRejected(id, tx))) return false;
+    await this.repository.releaseDedupeKeys(id, tx);
+    await this.notifyUploader(tx, id, { type: 'RESOURCE_REJECTED', reason });
+    return true;
+  }
+
+  /** APPROVED → REMOVED. False: nothing changed. */
+  async markRemoved(
+    id: string,
+    moderatorId: string,
+    reason: string,
+    tx?: Tx,
+  ): Promise<boolean> {
+    if (!tx) {
+      return this.tx.run((own) =>
+        this.markRemoved(id, moderatorId, reason, own),
+      );
+    }
+    if (!(await this.repository.markRemoved(id, moderatorId, reason, tx))) {
+      return false;
+    }
+    await this.notifyUploader(
+      tx,
+      id,
+      { type: 'RESOURCE_REMOVED', reason },
+      moderatorId,
+    );
+    return true;
+  }
+
+  private async notifyUploader(
+    tx: Tx,
+    resourceId: string,
+    event: Pick<NewNotification, 'type' | 'reason'>,
+    actorId?: string,
+  ) {
+    const state = await this.repository.findModerationState(resourceId, tx);
+    await this.notifications.notify(
+      tx,
+      { ...event, resourceId, userId: state?.uploaderId ?? null },
+      actorId,
+    );
   }
 
   /**

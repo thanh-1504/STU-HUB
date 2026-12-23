@@ -34,6 +34,7 @@ import type {
 import { SolutionEditLimitService } from './solution-edit-limit.service';
 import { SolutionImageLinksService } from './solution-image-links.service';
 import { SolutionImagesRepository } from './solution-images.repository';
+import { SolutionNotifierService } from './solution-notifier.service';
 import { SolutionScanService } from './solution-scan.service';
 import { SOLUTIONS_PREFIX, SOLVABLE_TYPES } from './solutions.constants';
 import { SolutionsRepository } from './solutions.repository';
@@ -60,6 +61,7 @@ export class SolutionsService {
     private readonly images: SolutionImagesRepository,
     private readonly links: SolutionImageLinksService,
     private readonly scan: SolutionScanService,
+    private readonly notifier: SolutionNotifierService,
   ) {}
 
   async listPublic(
@@ -223,16 +225,41 @@ export class SolutionsService {
   }
 
   /** Inside the caller's transaction, with the review decision. False: nothing changed. */
-  markApproved(tx: Tx, id: string, seenUpdatedAt: Date): Promise<boolean> {
-    return this.repository.markApproved(id, seenUpdatedAt, tx);
+  async markApproved(
+    tx: Tx,
+    id: string,
+    seenUpdatedAt: Date,
+  ): Promise<boolean> {
+    if (!(await this.repository.markApproved(id, seenUpdatedAt, tx))) {
+      return false;
+    }
+    await this.notifier.approved(tx, id);
+    return true;
   }
 
-  markRejected(tx: Tx, id: string): Promise<boolean> {
-    return this.repository.markRejected(id, tx);
+  async markRejected(tx: Tx, id: string, reason: string): Promise<boolean> {
+    if (!(await this.repository.markRejected(id, tx))) return false;
+    await this.notifier.rejected(tx, id, reason);
+    return true;
   }
 
-  markRemoved(id: string, moderatorId: string, reason: string, tx?: Tx) {
-    return this.repository.markRemoved(id, moderatorId, reason, tx);
+  /** APPROVED → REMOVED by a moderator. False: nothing changed. */
+  async markRemoved(
+    id: string,
+    moderatorId: string,
+    reason: string,
+    tx?: Tx,
+  ): Promise<boolean> {
+    if (!tx) {
+      return this.tx.run((own) =>
+        this.markRemoved(id, moderatorId, reason, own),
+      );
+    }
+    if (!(await this.repository.markRemoved(id, moderatorId, reason, tx))) {
+      return false;
+    }
+    await this.notifier.removed(tx, id, reason, moderatorId);
+    return true;
   }
 
   // For comments
@@ -242,6 +269,11 @@ export class SolutionsService {
     if (!(await this.repository.isPublicOn(resourceId, id))) {
       throw new AppException(ErrorCode.NOT_FOUND);
     }
+  }
+
+  /** Whom to tell about a comment. Null for AI solutions and deleted accounts. */
+  async findAuthorId(tx: Tx, id: string): Promise<string | null> {
+    return (await this.repository.findPeople(id, tx))?.authorId ?? null;
   }
 
   // For voting

@@ -9,6 +9,7 @@ import {
 } from './solutions.constants';
 import {
   moderationSolutionSelect,
+  solutionPeopleSelect,
   ownSolutionSelect,
   publicSolutionSelect,
   solutionAccessSelect,
@@ -186,6 +187,14 @@ export class SolutionsRepository {
       data: { status: 'APPROVED' },
     });
     return count === 1;
+  }
+
+  /** Whom to tell about a decision. */
+  findPeople(id: string, tx: Tx = this.prisma) {
+    return tx.solution.findUnique({
+      where: { id },
+      select: solutionPeopleSelect,
+    });
   }
 
   /** PENDING → REJECTED. */

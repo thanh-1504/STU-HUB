@@ -66,6 +66,14 @@ export class PublicResourcesRepository {
     });
   }
 
+  async findUploaderId(id: string, tx: Tx = this.prisma) {
+    const row = await tx.resource.findFirst({
+      where: { id, status: 'APPROVED' },
+      select: { uploaderId: true },
+    });
+    return row?.uploaderId ?? null;
+  }
+
   /**
    * Holds a public resource until the transaction ends, so ratings of it run one after
    * another. Undefined when it is missing or not public.

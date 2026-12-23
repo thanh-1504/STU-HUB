@@ -85,7 +85,7 @@ export class ModerationService {
         reviewerId: moderator.id,
         reason,
       },
-      (tx) => this.resources.markRejected(tx, id),
+      (tx) => this.resources.markRejected(tx, id, reason),
     );
     return this.resourceDetail(id);
   }

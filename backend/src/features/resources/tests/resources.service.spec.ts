@@ -7,6 +7,7 @@ import { AppException } from '../../../shared/errors/app.exception';
 import { ErrorCode } from '../../../shared/errors/error-code';
 import type { CatalogService } from '../../catalog/catalog.service';
 import type { SubmissionService } from '../../moderation/submission.service';
+import type { NotificationsService } from '../../notifications/notifications.service';
 import type { UploadService } from '../../upload/upload.service';
 import type { AcceptedFile } from '../../upload/upload.types';
 import type { CreateResourceDto } from '../dto/create-resource.dto';
@@ -85,6 +86,7 @@ function setup(files: AcceptedFile[] = [accepted('aaa')]) {
     submission as unknown as SubmissionService,
     jobs as unknown as JobsService,
     storage as unknown as StorageService,
+    {} as NotificationsService,
   );
   return {
     service,

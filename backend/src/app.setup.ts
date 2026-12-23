@@ -4,6 +4,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
 import { cleanupOpenApiDoc } from 'nestjs-zod';
 import type { Env } from './config/env';
+import { SocketIoAdapter } from './core/realtime/socket-io.adapter';
 import {
   REQUEST_ID_HEADER,
   requestId,
@@ -22,6 +23,9 @@ export function setupApp(app: NestExpressApplication) {
     credentials: true,
     exposedHeaders: [REQUEST_ID_HEADER, 'Retry-After'],
   });
+  app.useWebSocketAdapter(
+    new SocketIoAdapter(app, config.get('FRONTEND_ORIGIN', { infer: true })),
+  );
   app.enableShutdownHooks();
 
   if (config.get('NODE_ENV', { infer: true }) === 'development') {

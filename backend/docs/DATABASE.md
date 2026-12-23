@@ -99,6 +99,7 @@ One table for all three types, so search, moderation, comments and reports work 
 | `DocumentRating` | `userId`, `resourceId`, `stars` (1–5) | PK `(userId, resourceId)`. Only for `DOCUMENT` (service check). |
 | `ResourceDownload` | `userId`, `resourceId` | PK `(userId, resourceId)`: one row per person, inserted in the same statement that adds to `downloadCount`. |
 | `SavedResource` | `userId`, `resourceId` | PK `(userId, resourceId)`. Max 500 public ones per user (service check). The row stays when the resource is hidden. |
+| `Notification` | `userId`, `type`, `resourceId`, `solutionId?`, `commentId?`, `reason?`, `groupKey?`, `count`, `occurredAt`, `readAt?` | Written in the transaction of the event. Unread rows with the same `groupKey` (`comment:<item>`, `reply:<comment>`) are one row: `INSERT ... ON CONFLICT DO UPDATE`. `occurredAt` = latest event, the sort key and what `read-all` compares. |
 
 ### 3.4 Solutions & discussion
 
@@ -155,6 +156,8 @@ erDiagram
   Resource ||--o{ DocumentRating : rated
   Resource ||--o{ ResourceDownload : downloaded
   Resource ||--o{ SavedResource : saved
+  User ||--o{ Notification : receives
+  Resource ||--o{ Notification : about
   Resource ||--o{ Quiz : "quizzes by scope"
   ResourceFile ||--o{ Quiz : "page range of"
   Quiz ||--|{ QuizQuestion : has
@@ -184,7 +187,7 @@ erDiagram
 | Solution → SolutionImage, SolutionVote, Comment | `Cascade` | Same as above. |
 | Resource / Solution / Comment → ModerationReview, Report (as target) | `Cascade` | `SetNull` would break the "exactly one target" CHECK. |
 | User → Resource / Solution / Comment / Report (as reporter) | `SetNull` | Content outlives a deleted account. Banning never deletes: use `status = BANNED`. |
-| User → RefreshToken, attempts, votes, ratings, downloads, saved resources | `Cascade` | Personal data, removed with the account. Recompute the vote and rating counters first (see below); `downloadCount` stays as it is. |
+| User → RefreshToken, attempts, votes, ratings, downloads, saved resources, notifications | `Cascade` | Personal data, removed with the account. Recompute the vote and rating counters first (see below); `downloadCount` stays as it is. |
 | Resource → ExamKey → ExamQuestion; Resource → QuizAttempt (via Quiz), MockExamAttempt | `Cascade` | Derived from the resource. |
 | MockExamAttempt / ExamQuestion → MockExamAnswer | `Cascade` | Correct an answer key by updating questions, never by deleting and recreating them. |
 | User → Solution (as `requestedBy`) | `SetNull` | The AI solution stays for everyone. |
@@ -250,6 +253,7 @@ After commit, delete the R2 objects of the rows removed in step 4.
 | `solutions` | `(author_id)`, `(removed_by_id)` | "My solutions", account deletion |
 | `solution_votes`, `document_ratings` | `(solution_id)`, `(resource_id)` | Recompute cached counters |
 | `resource_downloads`, `saved_resources` | `(resource_id)` | Cascade when a resource is deleted |
+| `notifications` | `(user_id, occurred_at DESC)`; `(occurred_at)`; `(resource_id)`, `(solution_id)`, `(comment_id)` | A user's list; daily clean-up; cascades |
 | `lecturers` | `(faculty_id)` | Lecturer filter |
 | `solution_images` | unique `r2_key`, unique `(solution_id, position)` | Images of a solution in order |
 | `comments` | `(resource_id, created_at)`, `(parent_id)`, `(solution_id)`, `(author_id)` | Threads, comments of a solution, account deletion |
@@ -286,6 +290,7 @@ Create with `npx prisma migrate dev --create-only`, add SQL, then apply:
   AS $$ SELECT translate(public.immutable_unaccent($1), '-_./', '    ') $$;
   ```
 - One open report per user and item: `reports_one_open_per_resource`, `reports_one_open_per_solution`, `reports_one_open_per_comment`, unique on `reporter_id` and the target `WHERE status = 'OPEN'`.
+- One unread notification per group: `notifications_one_unread_per_group`, unique on `(user_id, group_key)` `WHERE read_at IS NULL`.
 - One AI solution per resource: `CREATE UNIQUE INDEX solutions_one_ai_per_resource ON solutions (resource_id) WHERE source = 'AI';`
 - CHECK constraints: exactly one target on `moderation_reviews` and `reports`; `removal_reason` and `removed_at` set together on `resources`; `removal_reason` only with `removed_at` on `solutions` (`solutions_removal_check`); `cardinality(options) = 4` and `correct_index BETWEEN 0 AND 3` on `quiz_questions`; `stars BETWEEN 1 AND 5`; `page_from >= 1 AND page_to >= page_from` on `quizzes`; `value IN (-1, 1)`; `score BETWEEN 0 AND 1000` on `mock_exam_attempts`; on `exam_questions`, `MCQ` needs `correct_index >= 0 AND correct_index < cardinality(options)`.
 

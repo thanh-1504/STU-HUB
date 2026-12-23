@@ -36,6 +36,7 @@ Database naming is in `DATABASE.md` §2.
 | `voting` | `SolutionVote`, `DocumentRating` |
 | `comments` | `Comment` |
 | `saved` | `SavedResource` |
+| `notifications` | `Notification`; the Socket.IO signal |
 | `quizzes` | `Quiz`, `QuizQuestion`, `QuizAttempt` |
 | `mock-exams` | `ExamKey`, `ExamQuestion`, `MockExamAttempt`, `MockExamAnswer` |
 | `moderation` | `ModerationReview` (`SubmissionModule`) |
