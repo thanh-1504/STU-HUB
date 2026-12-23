@@ -163,6 +163,25 @@ export class ResourcesRepository {
     });
   }
 
+  /**
+   * One statement, so the row and the counter always agree. Counts a person once per
+   * resource, never the uploader, and only while the resource is public. By hand, because
+   * an update through Prisma would also change `updatedAt`, the version moderators approve.
+   */
+  countDownload(userId: string, resourceId: string, tx: Tx = this.prisma) {
+    return tx.$executeRaw`
+      WITH added AS (
+        INSERT INTO resource_downloads (user_id, resource_id)
+        SELECT ${userId}::uuid, r.id FROM resources r
+        WHERE r.id = ${resourceId}::uuid AND r.status = 'APPROVED'
+          AND r.uploader_id IS DISTINCT FROM ${userId}::uuid
+        ON CONFLICT DO NOTHING
+        RETURNING resource_id
+      )
+      UPDATE resources r SET download_count = r.download_count + 1
+      FROM added WHERE r.id = added.resource_id`;
+  }
+
   findScanTarget(id: string, tx: Tx = this.prisma) {
     return tx.resource.findUnique({ where: { id }, select: scanTargetSelect });
   }

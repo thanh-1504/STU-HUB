@@ -12,12 +12,17 @@ import {
   toPublicResourceResponse,
 } from './dto/public-resource.response';
 import { PublicResourcesRepository } from './public-resources.repository';
+import { RecentViewsService } from './recent-views.service';
 import { RELATED_LIMIT } from './resources.constants';
+import type { Viewer } from './resources.types';
 
 /** What guests can read: approved resources only, for everyone alike. */
 @Injectable()
 export class PublicResourcesService {
-  constructor(private readonly repository: PublicResourcesRepository) {}
+  constructor(
+    private readonly repository: PublicResourcesRepository,
+    private readonly recentViews: RecentViewsService,
+  ) {}
 
   async list({
     page,
@@ -42,6 +47,28 @@ export class PublicResourcesService {
   async listRelated(id: string): Promise<PublicResourceResponse[]> {
     const resource = await this.findOrThrow(id);
     const rows = await this.repository.findRelated(resource, RELATED_LIMIT);
+    return rows.map(toPublicResourceResponse);
+  }
+
+  /** Counts one view per resource, viewer and Vietnamese day; a repeat changes nothing. */
+  async recordView(id: string, viewer: Viewer): Promise<{ viewCount: number }> {
+    if (!this.recentViews.reserve(id, viewer)) {
+      return {
+        viewCount: this.orThrow(await this.repository.findViewCount(id)),
+      };
+    }
+    try {
+      return { viewCount: this.orThrow(await this.repository.addView(id)) };
+    } catch (error) {
+      // Nothing was counted, so the next try may count.
+      this.recentViews.release(id, viewer);
+      throw error;
+    }
+  }
+
+  /** For features that keep lists of resources (saved). Hidden ones are left out. */
+  async listCards(ids: string[]): Promise<PublicResourceResponse[]> {
+    const rows = await this.repository.findPublicCards(ids);
     return rows.map(toPublicResourceResponse);
   }
 
@@ -70,8 +97,13 @@ export class PublicResourcesService {
 
   /** The same answer for a missing and a hidden resource. */
   private async findOrThrow(id: string) {
-    const row = await this.repository.findById(id);
-    if (!row) throw new AppException(ErrorCode.NOT_FOUND);
-    return row;
+    return this.orThrow(await this.repository.findById(id));
+  }
+
+  private orThrow<T>(value: T | null | undefined): T {
+    if (value === null || value === undefined) {
+      throw new AppException(ErrorCode.NOT_FOUND);
+    }
+    return value;
   }
 }

@@ -39,6 +39,13 @@ Phase 4B covers submitting, "my uploads", editing and withdrawing; 4C the virus 
 - **Search:** every word must appear, whole, in the title, description, subject name or code, or year. `immutable_search_text` (database function) drops accents and splits at `-`, `_`, `.` and `/`; use it on both sides, or "HK1/2023" is not found by "hk1". Known limit: "C#" also finds C and C++. The subjects' words are computed once per subject behind `OFFSET 0`; without it they are computed per resource and a search over 10,000 rows takes 2 s instead of 80 ms.
 - Every sort ends with the id, so pages never repeat or skip a row.
 
+## Counts
+
+- **`viewCount` and `downloadCount` change through raw SQL only.** An update through Prisma also sets `updatedAt`, and an approval of the version a moderator read would fail.
+- **Views:** `RecentViewsService` counts once per resource, IP, `User-Agent` and Vietnamese day, in process memory with salted digests (developer's choice, 2026-12-22). A restart forgets them, several processes would count separately, and behind a proxy `TRUST_PROXY` must be right or everyone shares one IP. A script that changes its `User-Agent` can inflate the number: never rank by it.
+- **Downloads** count people: the row in `ResourceDownload` and the counter change in one statement. Not the uploader, only while `APPROVED`. A failed count is logged and the link is still returned. Deleting an account removes its rows but not its share of the counter.
+- `hasSolution` is computed when reading, so it cannot drift.
+
 ## File links
 
 - `fileLink` serves `preview` (inline, PDF and images) and `download`. `APPROVED`: anyone; other statuses: the uploader and staff; everyone else `NOT_FOUND`. A file that is not `CLEAN` is never served, not even to staff.

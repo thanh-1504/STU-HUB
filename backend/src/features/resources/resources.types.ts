@@ -57,5 +57,12 @@ export interface PublicFilters {
   examTerm?: ExamTerm;
   year?: number;
   semester?: number;
+  hasSolution?: boolean;
   q?: string;
+}
+
+/** Tells guests apart when counting views. Never stored or logged. */
+export interface Viewer {
+  ip: string;
+  userAgent: string;
 }

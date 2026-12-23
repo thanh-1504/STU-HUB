@@ -93,10 +93,12 @@ One table for all three types, so search, moderation, comments and reports work 
 
 | Model | Key fields | Notes |
 |---|---|---|
-| `Resource` | `type` (`EXAM`/`DOCUMENT`/`LAB`), `subjectId`, `uploaderId?`, `title`, `description?`, `academicYear` (e.g. `2024`), `semester?` (1/2/3), `examTerm?` (`MIDTERM`/`FINAL`/`OTHER`), `lecturerId?`, `status` (`PENDING`/`APPROVED`/`REJECTED`/`REMOVED`), `approvedAt?`, `removalReason?`, `removedAt?`, `removedById?`, `ratingAvg`, `ratingCount`, `searchVector` (tsvector) | `examTerm` only for `EXAM`. `uploaderId` is null once the uploader deleted their account. `removalReason`, `removedAt`, `removedById` are set together when a moderator removes an `APPROVED` resource (`removedById` → `User`, `SetNull`); a review row cannot hold this, because its decision is only `APPROVED`/`REJECTED` and never changes. `ratingAvg` is `Decimal(3,2)`: convert it to a number in the DTO. `ratingAvg/Count` are denormalized caches, updated in the same transaction as `DocumentRating`. |
+| `Resource` | `type` (`EXAM`/`DOCUMENT`/`LAB`), `subjectId`, `uploaderId?`, `title`, `description?`, `academicYear` (e.g. `2024`), `semester?` (1/2/3), `examTerm?` (`MIDTERM`/`FINAL`/`OTHER`), `lecturerId?`, `status` (`PENDING`/`APPROVED`/`REJECTED`/`REMOVED`), `approvedAt?`, `removalReason?`, `removedAt?`, `removedById?`, `ratingAvg`, `ratingCount`, `viewCount`, `downloadCount`, `searchVector` (tsvector) | `examTerm` only for `EXAM`. `uploaderId` is null once the uploader deleted their account. `removalReason`, `removedAt`, `removedById` are set together when a moderator removes an `APPROVED` resource (`removedById` → `User`, `SetNull`); a review row cannot hold this, because its decision is only `APPROVED`/`REJECTED` and never changes. `ratingAvg` is `Decimal(3,2)`: convert it to a number in the DTO. `ratingAvg/Count` are denormalized caches, updated in the same transaction as `DocumentRating`. `viewCount` and `downloadCount` change through raw SQL only, because Prisma would also change `updatedAt`, the version a moderator approves. |
 | `ResourceFile` | `resourceId`, `r2Key` (unique), `originalName`, `mimeType`, `fileKind` (`PDF`/`IMAGE`/`ZIP`/`DOCX`/`PPTX`), `sizeBytes` (BigInt), `sha256`, `dedupeKey?` (unique), `pageCount?`, `scanStatus` (`PENDING`/`CLEAN`/`INFECTED`) | `dedupeKey` = `sha256` while the file blocks duplicates across the whole site, null once it may be uploaded again (see section 6). `pageCount`: PDF = pages, image = 1, PPTX = slides, DOCX = 1 (no fixed pages), ZIP = null. |
 | `ResourceFilePage` | `fileId`, `pageNumber` (from 1), `text` | `@@unique([fileId, pageNumber])`. OCR/extracted text per page, so a quiz can use any page range. Generated once per file. |
 | `DocumentRating` | `userId`, `resourceId`, `stars` (1–5) | PK `(userId, resourceId)`. Only for `DOCUMENT` (service check). |
+| `ResourceDownload` | `userId`, `resourceId` | PK `(userId, resourceId)`: one row per person, inserted in the same statement that adds to `downloadCount`. |
+| `SavedResource` | `userId`, `resourceId` | PK `(userId, resourceId)`. Max 500 public ones per user (service check). The row stays when the resource is hidden. |
 
 ### 3.4 Solutions & discussion
 
@@ -151,6 +153,8 @@ erDiagram
   Resource ||--o{ Solution : has
   Resource ||--o{ Comment : has
   Resource ||--o{ DocumentRating : rated
+  Resource ||--o{ ResourceDownload : downloaded
+  Resource ||--o{ SavedResource : saved
   Resource ||--o{ Quiz : "quizzes by scope"
   ResourceFile ||--o{ Quiz : "page range of"
   Quiz ||--|{ QuizQuestion : has
@@ -180,7 +184,7 @@ erDiagram
 | Solution → SolutionImage, SolutionVote, Comment | `Cascade` | Same as above. |
 | Resource / Solution / Comment → ModerationReview, Report (as target) | `Cascade` | `SetNull` would break the "exactly one target" CHECK. |
 | User → Resource / Solution / Comment / Report (as reporter) | `SetNull` | Content outlives a deleted account. Banning never deletes: use `status = BANNED`. |
-| User → RefreshToken, attempts, votes, ratings | `Cascade` | Personal data, removed with the account. Recompute counters first (see below). |
+| User → RefreshToken, attempts, votes, ratings, downloads, saved resources | `Cascade` | Personal data, removed with the account. Recompute the vote and rating counters first (see below); `downloadCount` stays as it is. |
 | Resource → ExamKey → ExamQuestion; Resource → QuizAttempt (via Quiz), MockExamAttempt | `Cascade` | Derived from the resource. |
 | MockExamAttempt / ExamQuestion → MockExamAnswer | `Cascade` | Correct an answer key by updating questions, never by deleting and recreating them. |
 | User → Solution (as `requestedBy`) | `SetNull` | The AI solution stays for everyone. |
@@ -245,6 +249,7 @@ After commit, delete the R2 objects of the rows removed in step 4.
 | `solutions` | unique `(resource_id) WHERE source = 'AI'` (raw SQL), `(requested_by_id, created_at)` | One AI solution per resource, daily limit |
 | `solutions` | `(author_id)`, `(removed_by_id)` | "My solutions", account deletion |
 | `solution_votes`, `document_ratings` | `(solution_id)`, `(resource_id)` | Recompute cached counters |
+| `resource_downloads`, `saved_resources` | `(resource_id)` | Cascade when a resource is deleted |
 | `lecturers` | `(faculty_id)` | Lecturer filter |
 | `solution_images` | unique `r2_key`, unique `(solution_id, position)` | Images of a solution in order |
 | `comments` | `(resource_id, created_at)`, `(parent_id)`, `(solution_id)`, `(author_id)` | Threads, comments of a solution, account deletion |

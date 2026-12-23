@@ -31,10 +31,11 @@ Database naming is in `DATABASE.md` §2.
 | `users` | `User`; account deletion and bans (`AccountModule`) |
 | `catalog` | `Faculty`, `Subject`, `Lecturer` |
 | `upload` | no table: presigned URLs, file checks, virus scan |
-| `resources` | `Resource`, `ResourceFile`, `ResourceFilePage` |
+| `resources` | `Resource`, `ResourceFile`, `ResourceFilePage`, `ResourceDownload` |
 | `solutions` | `Solution`, `SolutionImage` |
 | `voting` | `SolutionVote`, `DocumentRating` |
 | `comments` | `Comment` |
+| `saved` | `SavedResource` |
 | `quizzes` | `Quiz`, `QuizQuestion`, `QuizAttempt` |
 | `mock-exams` | `ExamKey`, `ExamQuestion`, `MockExamAttempt`, `MockExamAnswer` |
 | `moderation` | `ModerationReview` (`SubmissionModule`) |

@@ -3,6 +3,9 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
+  HttpCode,
+  Ip,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -47,6 +50,18 @@ export class ResourcesController {
   @Get('resources/:id/related')
   related(@Param('id', ParseUUIDPipe) id: string) {
     return this.publicResources.listRelated(id);
+  }
+
+  /** Apart from `detail`, because clients fetch that again and again. */
+  @Public()
+  @HttpCode(200)
+  @Post('resources/:id/view')
+  view(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Ip() ip: string,
+    @Headers('user-agent') userAgent = '',
+  ) {
+    return this.publicResources.recordView(id, { ip, userAgent });
   }
 
   @Throttle(SUBMIT_LIMIT)
@@ -94,6 +109,6 @@ export class ResourcesController {
     @Param('id', ParseUUIDPipe) id: string,
     @Param('fileId', ParseUUIDPipe) fileId: string,
   ) {
-    return this.resources.fileLink(user, id, fileId, 'attachment');
+    return this.resources.download(user, id, fileId);
   }
 }

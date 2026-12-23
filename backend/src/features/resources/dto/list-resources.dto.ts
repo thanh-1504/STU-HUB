@@ -18,6 +18,7 @@ export const listResourcesSchema = z.strictObject({
   examTerm: z.enum(ExamTerm).optional(),
   year: z.coerce.number().int().min(1900).max(2200).optional(),
   semester: z.coerce.number().int().min(1).max(3).optional(),
+  hasSolution: z.stringbool({ truthy: ['true'], falsy: ['false'] }).optional(),
   // PostgreSQL refuses the null character; no other control character is useful either.
   q: z
     .string()

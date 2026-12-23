@@ -89,6 +89,34 @@ export class PublicResourcesRepository {
     });
   }
 
+  /**
+   * SQL by hand: an update through Prisma would also change `updatedAt`, the version
+   * moderators approve. Undefined when the resource is missing or not public.
+   */
+  async addView(id: string, tx: Tx = this.prisma) {
+    const rows = await tx.$queryRaw<{ viewCount: number }[]>`
+      UPDATE resources r SET view_count = r.view_count + 1
+      WHERE r.id = ${id}::uuid AND ${PUBLIC_ONLY}
+      RETURNING r.view_count AS "viewCount"`;
+    return rows.at(0)?.viewCount;
+  }
+
+  async findViewCount(id: string, tx: Tx = this.prisma) {
+    const row = await tx.resource.findFirst({
+      where: { id, status: 'APPROVED' },
+      select: { viewCount: true },
+    });
+    return row?.viewCount;
+  }
+
+  /** The cards in the order of `ids`; those that are not public are left out. */
+  findPublicCards(ids: string[], tx: Tx = this.prisma) {
+    return this.findCards(
+      ids.map((id) => ({ id })),
+      tx,
+    );
+  }
+
   /** Other resources of the subject: the same type first, then the newest. */
   async findRelated(
     resource: { id: string; type: ResourceType; subject: { id: string } },
@@ -131,6 +159,12 @@ function toConditions(filters: PublicFilters): Prisma.Sql[] {
     conditions.push(Prisma.sql`r.academic_year = ${filters.year}::int`);
   if (filters.semester !== undefined)
     conditions.push(Prisma.sql`r.semester = ${filters.semester}::int`);
+  if (filters.hasSolution !== undefined) {
+    const exists = Prisma.sql`EXISTS (
+      SELECT 1 FROM solutions x WHERE x.resource_id = r.id AND x.status = 'APPROVED'
+    )`;
+    conditions.push(filters.hasSolution ? exists : Prisma.sql`NOT ${exists}`);
+  }
   if (filters.q) conditions.push(matches(filters.q));
   return conditions;
 }

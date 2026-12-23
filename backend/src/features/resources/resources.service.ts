@@ -220,6 +220,25 @@ export class ResourcesService {
     return { url, expiresAt: expiresAt.toISOString() };
   }
 
+  /** A link to save the file, and one more in `downloadCount` for a new person. */
+  async download(
+    user: AuthUser,
+    resourceId: string,
+    fileId: string,
+  ): Promise<FileLinkResponse> {
+    const link = await this.fileLink(user, resourceId, fileId, 'attachment');
+    try {
+      await this.repository.countDownload(user.id, resourceId);
+    } catch (error) {
+      // The student came for the file; a missing count is no reason to refuse it.
+      this.logger.error(
+        `download not counted resourceId=${resourceId}`,
+        error instanceof Error ? error.stack : undefined,
+      );
+    }
+    return link;
+  }
+
   async listOwn(
     user: AuthUser,
     { status, page, pageSize }: ListOwnResourcesDto,

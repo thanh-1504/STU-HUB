@@ -120,6 +120,14 @@ const publicSelect = {
   examTerm: true,
   ratingAvg: true,
   ratingCount: true,
+  viewCount: true,
+  downloadCount: true,
+  // Read only, one is enough: solutions belong to their own feature.
+  solutions: {
+    where: { status: 'APPROVED' },
+    select: { id: true },
+    take: 1,
+  },
   createdAt: true,
   subject: {
     select: {

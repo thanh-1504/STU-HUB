@@ -352,6 +352,9 @@ describe('Public resources (e2e)', () => {
       uploader: { displayName: `Người gửi ${key}` },
       ratingAvg: 4.25,
       ratingCount: 4,
+      viewCount: 0,
+      downloadCount: 0,
+      hasSolution: false,
       createdAt: expect.any(String) as unknown,
     };
     const { data } = await list({ subjectId: web });

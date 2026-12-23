@@ -153,6 +153,7 @@ graph LR
     solutions --> submission
     solutions --> ai
     voting --> resources
+    saved --> resources
     voting --> solutions
     comments --> resources
     comments --> solutions

@@ -59,6 +59,8 @@ function setup(files: AcceptedFile[] = [accepted('aaa')]) {
     updatePending: jest.fn().mockResolvedValue(true),
     findFileKeys: jest.fn().mockResolvedValue([{ r2Key: 'k1' }]),
     deleteWithdrawable: jest.fn().mockResolvedValue(true),
+    findFileForLink: jest.fn(),
+    countDownload: jest.fn().mockResolvedValue(1),
   };
   const transactions = {
     run: jest.fn((work: (t: Tx) => Promise<unknown>) => work(tx)),
@@ -92,6 +94,7 @@ function setup(files: AcceptedFile[] = [accepted('aaa')]) {
     upload,
     submission,
     jobs,
+    storage,
   };
 }
 
@@ -369,5 +372,38 @@ describe('ResourcesService ownership', () => {
       ErrorCode.INVALID_STATE,
     );
     expect(upload.discard).not.toHaveBeenCalled();
+  });
+});
+
+describe('ResourcesService.download', () => {
+  const file = {
+    r2Key: 'k1',
+    originalName: 'a.pdf',
+    mimeType: 'application/pdf',
+    fileKind: 'PDF',
+    scanStatus: 'CLEAN',
+    resource: { status: 'APPROVED', uploaderId: 'user-2' },
+  };
+
+  it('still gives the link when the count fails', async () => {
+    const { service, repository, storage } = setup();
+    repository.findFileForLink.mockResolvedValue(file);
+    storage.createDownloadUrl.mockResolvedValue('https://r2/a');
+    repository.countDownload.mockRejectedValue(new Error('database'));
+    await expect(service.download(user, 'r-1', 'f-1')).resolves.toMatchObject({
+      url: 'https://r2/a',
+    });
+    expect(repository.countDownload).toHaveBeenCalledWith('user-1', 'r-1');
+  });
+
+  it('counts nothing when the file is refused', async () => {
+    const { service, repository } = setup();
+    repository.findFileForLink.mockResolvedValue({
+      ...file,
+      scanStatus: 'PENDING',
+    });
+    const error = await codeOf(service.download(user, 'r-1', 'f-1'));
+    expect(error.code).toBe(ErrorCode.SCAN_NOT_CLEAN);
+    expect(repository.countDownload).not.toHaveBeenCalled();
   });
 });

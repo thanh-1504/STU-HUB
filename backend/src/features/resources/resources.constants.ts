@@ -21,5 +21,7 @@ export const RECOVER_BATCH = 100;
 export const RESOURCES_PREFIX = 'resources/';
 
 export const SEARCH_MAX_LENGTH = 100;
+/** Views remembered at once (about 10 MB); beyond it the oldest are forgotten. */
+export const MAX_RECENT_VIEWS = 100_000;
 /** Cards under "Bài liên quan". */
 export const RELATED_LIMIT = 6;

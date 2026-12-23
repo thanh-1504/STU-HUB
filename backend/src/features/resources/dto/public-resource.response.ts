@@ -18,6 +18,11 @@ interface PublicResourceFields {
   uploader: { displayName: string } | null;
   ratingAvg: number;
   ratingCount: number;
+  viewCount: number;
+  /** People, not clicks. */
+  downloadCount: number;
+  /** At least one approved solution, community or AI. */
+  hasSolution: boolean;
   createdAt: string;
 }
 
@@ -45,12 +50,13 @@ export interface PublicResourceDetailResponse extends PublicResourceFields {
 
 interface PublicResourceRow extends Omit<
   PublicResourceFields,
-  'subject' | 'faculty' | 'ratingAvg' | 'createdAt'
+  'subject' | 'faculty' | 'ratingAvg' | 'hasSolution' | 'createdAt'
 > {
   subject: PublicResourceFields['subject'] & {
     faculty: PublicResourceFields['faculty'];
   };
   ratingAvg: { toNumber(): number };
+  solutions: { id: string }[];
   createdAt: Date;
 }
 
@@ -84,6 +90,9 @@ function toPublicFields(row: PublicResourceRow): PublicResourceFields {
     uploader: uploader && { displayName: uploader.displayName },
     ratingAvg: row.ratingAvg.toNumber(),
     ratingCount: row.ratingCount,
+    viewCount: row.viewCount,
+    downloadCount: row.downloadCount,
+    hasSolution: row.solutions.length > 0,
     createdAt: row.createdAt.toISOString(),
   };
 }

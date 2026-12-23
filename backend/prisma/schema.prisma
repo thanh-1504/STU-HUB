@@ -84,6 +84,8 @@ model User {
   removedResources   Resource[]         @relation("ResourceRemover")
   removedSolutions   Solution[]         @relation("SolutionRemover")
   ratings            DocumentRating[]
+  downloads          ResourceDownload[]
+  savedResources     SavedResource[]
   solutions          Solution[]         @relation("SolutionAuthor")
   requestedSolutions Solution[]         @relation("SolutionRequester")
   solutionVotes      SolutionVote[]
@@ -200,6 +202,8 @@ model Resource {
   removedById   String?                  @map("removed_by_id") @db.Uuid
   ratingAvg     Decimal                  @default(0) @map("rating_avg") @db.Decimal(3, 2)
   ratingCount   Int                      @default(0) @map("rating_count")
+  viewCount     Int                      @default(0) @map("view_count")
+  downloadCount Int                      @default(0) @map("download_count")
   searchVector  Unsupported("tsvector")? @default(dbgenerated("to_tsvector('simple'::regconfig, immutable_search_text(((title || ' '::text) || COALESCE(description, ''::text))))")) @map("search_vector")
   createdAt     DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -210,6 +214,8 @@ model Resource {
   lecturer         Lecturer?          @relation(fields: [lecturerId], references: [id], onDelete: Restrict)
   files            ResourceFile[]
   ratings          DocumentRating[]
+  downloads        ResourceDownload[]
+  saves            SavedResource[]
   solutions        Solution[]
   comments         Comment[]
   quizzes          Quiz[]
@@ -277,6 +283,33 @@ model DocumentRating {
   @@id([userId, resourceId])
   @@index([resourceId])
   @@map("document_ratings")
+}
+
+/// One row per person and resource, so `downloadCount` counts people.
+model ResourceDownload {
+  userId     String   @map("user_id") @db.Uuid
+  resourceId String   @map("resource_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resource Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@id([userId, resourceId])
+  @@index([resourceId])
+  @@map("resource_downloads")
+}
+
+model SavedResource {
+  userId     String   @map("user_id") @db.Uuid
+  resourceId String   @map("resource_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resource Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@id([userId, resourceId])
+  @@index([resourceId])
+  @@map("saved_resources")
 }
 
 enum SolutionSource {
